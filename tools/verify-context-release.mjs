@@ -20,22 +20,23 @@ function versionMetadata() {
   const manifest = JSON.parse(read('vscode-extension/package.json'));
   const cargo = read('rust/zuma-mcp/Cargo.toml');
   const lock = read('rust/zuma-mcp/Cargo.lock');
-  assert.equal(manifest.version, '1.2.0');
-  assert.match(cargo, /version\s*=\s*"1\.2\.0"/);
-  assert.match(lock, /name = "zuma-mcp"\s+version = "1\.2\.0"/);
+  assert.equal(manifest.version, '1.2.1');
+  assert.match(cargo, /version\s*=\s*"1\.2\.1"/);
+  assert.match(lock, /name = "zuma-mcp"\s+version = "1\.2\.1"/);
 }
 
 function docs() {
   for (const relativePath of ['README.md', 'vscode-extension/README.md']) {
     const text = read(relativePath);
     const releases = [...text.matchAll(/^## What's new in (\d+\.\d+\.\d+)$/gm)].map(match => match[1]);
-    assert.deepEqual(releases.slice(0, 3), ['1.2.0', '1.1.0', '1.0.0'], `${relativePath} must lead with the latest three releases`);
+    assert.deepEqual(releases.slice(0, 3), ['1.2.1', '1.2.0', '1.1.0'], `${relativePath} must lead with the latest three releases`);
     assert.match(text, /Available Tools \(7 Routers\)/);
     assert.match(text, /diagnosticContext/);
     assert.match(text, /Setup Agent Instructions/);
+    assert.doesNotMatch(text, /`prepare_handoff`/);
     assert.match(text, /blob\/release\/0\.2\.0\/CHANGELOG\.md/);
   }
-  assert.match(read('CHANGELOG.md'), /^## 1\.2\.0$/m);
+  assert.match(read('CHANGELOG.md'), /^## 1\.2\.1$/m);
   assert.match(read('docs/reference.md'), /^## Context engine$/m);
 }
 

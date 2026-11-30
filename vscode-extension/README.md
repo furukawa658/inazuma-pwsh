@@ -31,8 +31,9 @@ PowerShell 7 remains required by the bundled compatibility server.
 | 68,000-character Markdown design document | 68,000 | `peek_file` | **7%** (about 4,760) |
 | same document | 68,000 | `peek_file` + one `read_section` | **20%** (about 13,600) |
 | 137,000-character execution log | 137,000 | `summarize_log` | **1%** (about 1,370) |
+| 300 KB chat session JSONL | 300 KB | `zuma_handoff` | **under 2%** (bounded at 6,000 characters) |
 
-These are single-file measurements. Savings across complete chats have not been measured.
+These figures are per-file and per-session response-size measurements. Whole-chat token and billing savings have not been measured.
 
 Zuma MCP (formerly InazumaPwsh) gives your VS Code coding agent a native Rust file/search engine, structured build and test diagnostics, persistent local PowerShell 7 sessions, and a compact chat handoff. Instead of loading entire files and terminal dumps into chat, inspect an outline, read an exact symbol or section, summarize a log, run only affected tests, or hand the next chat only the goal, changed files, latest verification, and next action.
 
@@ -147,11 +148,11 @@ Context records are local plaintext JSONL files separated by workspace hash unde
 
 ### Chat handoff
 
-| Tool | Purpose |
-| --- | --- |
-| `prepare_handoff` | Replays an explicitly selected VS Code chat session and returns a bounded local summary with Git state, the latest Zuma verification, and the next action. |
+| Tool | Operation | Purpose |
+| --- | --- | --- |
+| `zuma_handoff` | `prepare` | Replays an explicitly selected VS Code chat session and returns a bounded local summary with Git state, the latest Zuma verification, and the next action. |
 
-Handoff access is disabled by default. Enable `inazumaPwsh.handoff.enabled` in a trusted workspace, then call `prepare_handoff` without a session to list candidates. Select one `sessionId` or `sessionPath` for a second call and pass `nextActionHint`. Zuma does not read an unsent editor draft as the next action, never silently chooses the newest chat, and never saves the handoff unless a client explicitly keeps the returned text.
+Handoff access is disabled by default. Enable `inazumaPwsh.handoff.enabled` in a trusted workspace, then call `zuma_handoff` with `operation: prepare` without a session to list candidates. Select one `sessionId` or `sessionPath` for a second call and pass `nextActionHint`. Zuma does not read an unsent editor draft as the next action, never silently chooses the newest chat, and never saves the handoff unless a client explicitly keeps the returned text.
 
 ### Native Rust + C# Architecture
 
@@ -178,6 +179,12 @@ After installing the extension and approving its MCP tools, ask your agent to us
 - "List safe chat-handoff candidates, let me choose one, then prepare the next chat context."
 
 The agent must choose and reuse a unique `sessionId` to keep chat state separate. Trace inspection complements browser-based visual checks; it does not verify how a page looks.
+
+## What's new in 1.2.1
+
+- **Workspace-scoped handoff.** Candidate chat sessions are filtered to the active single-root or multi-root workspace.
+- **Git-aware handoff.** The next chat receives bounded hunk summaries and keeps them when the response is trimmed.
+- **Measured chat savings.** Handoffs record source and response bytes for both explicit paths and session IDs.
 
 ## What's new in 1.2.0
 

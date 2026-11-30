@@ -3,7 +3,7 @@ use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -220,23 +220,63 @@ fn git_summary(working_directory: &str) -> Vec<String> {
     if !Path::new(working_directory).is_absolute() {
         return Vec::new();
     }
-    let status = Command::new("git")
+    let Ok(mut status) = Command::new("git")
         .arg("-C")
         .arg(working_directory)
         .args(["status", "--short"])
-        .output();
-    let Ok(status) = status else {
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
         return Vec::new();
     };
-    if !status.status.success() {
+    let Some(status_stdout) = status.stdout.take() else {
         return Vec::new();
+    };
+    let mut summary = Vec::new();
+    for line in BufReader::new(status_stdout).lines() {
+        if summary.len() >= 30 {
+            let _ = status.kill();
+            break;
+        }
+        let Ok(line) = line else { continue; };
+        if !line.trim().is_empty() {
+            summary.push(bounded_text(redact(&line), 300));
+        }
     }
-    String::from_utf8_lossy(&status.stdout)
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .take(50)
-        .map(|line| bounded_text(redact(line), 300))
-        .collect()
+    let _ = status.wait();
+
+    let Ok(mut diff) = Command::new("git")
+        .arg("-C")
+        .arg(working_directory)
+        .args(["diff", "--no-color", "--no-ext-diff", "--unified=0", "HEAD", "--"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return summary;
+    };
+    let Some(diff_stdout) = diff.stdout.take() else {
+        return summary;
+    };
+    let mut path = String::new();
+    for (line_number, line) in BufReader::new(diff_stdout).lines().enumerate() {
+        if summary.len() >= 50 || line_number >= 20_000 {
+            let _ = diff.kill();
+            break;
+        }
+        let Ok(line) = line else { continue; };
+        if let Some(value) = line.strip_prefix("+++ b/") {
+            path = bounded_text(redact(value), 200);
+        } else if line.starts_with("@@") {
+            let text = format!("diff: {path} {line}");
+            summary.push(bounded_text(redact(&text), 300));
+        }
+    }
+    let _ = diff.wait();
+    summary
 }
 
 fn push_section(lines: &mut Vec<String>, title: &str, values: impl IntoIterator<Item = String>) {
@@ -417,10 +457,7 @@ fn build_handoff(
     let requests = request_texts(state);
     let goal = requests.first().cloned();
     let decisions: Vec<String> = requests.iter().skip(1).rev().take(3).cloned().collect();
-    let changed = git_summary(working_directory)
-        .into_iter()
-        .map(|line| format!("changed: {line}"))
-        .collect::<Vec<_>>();
+    let changed = git_summary(working_directory);
     let verification = last_verification(working_directory);
     let next_action = next_action_hint
         .map(redact)
@@ -455,22 +492,43 @@ fn build_handoff(
     }
 
     sections.retain(|(title, _)| {
-        *title == "GOAL" || *title == "LAST_VERIFICATION" || *title == "NEXT_ACTION"
+        *title == "GOAL"
+            || *title == "WORKSPACE"
+            || *title == "LAST_VERIFICATION"
+            || *title == "NEXT_ACTION"
     });
-    let value_for = |name: &str| {
+    let values_for = |name: &str| {
         sections
             .iter()
             .find(|(title, _)| *title == name)
-            .and_then(|(_, values)| values.first())
-            .cloned()
+            .map(|(_, values)| values.clone())
             .unwrap_or_default()
     };
-    let goal_value = bounded_text(value_for("GOAL"), 250);
-    let verification_value = bounded_text(value_for("LAST_VERIFICATION"), 350);
-    let next_value = value_for("NEXT_ACTION");
+    let goal_value = bounded_text(values_for("GOAL").first().cloned().unwrap_or_default(), 250);
+    let workspace_values = values_for("WORKSPACE");
+    let diff_values = workspace_values
+        .iter()
+        .filter(|value| value.starts_with("diff: "))
+        .take(8)
+        .cloned();
+    let status_values = workspace_values
+        .iter()
+        .filter(|value| !value.starts_with("diff: "))
+        .take(8)
+        .cloned();
+    let workspace_value = diff_values.chain(status_values).collect::<Vec<_>>().join("\n- ");
+    let workspace_value = bounded_text(workspace_value, 350);
+    let verification_value = bounded_text(
+        values_for("LAST_VERIFICATION").first().cloned().unwrap_or_default(),
+        250,
+    );
+    let next_value = values_for("NEXT_ACTION").first().cloned().unwrap_or_default();
     let mut essential = Vec::new();
     if !goal_value.is_empty() {
         essential.push(format!("GOAL\n- {goal_value}"));
+    }
+    if !workspace_value.is_empty() {
+        essential.push(format!("WORKSPACE\n- {workspace_value}"));
     }
     if !verification_value.is_empty() {
         essential.push(format!("LAST_VERIFICATION\n- {verification_value}"));
@@ -511,6 +569,104 @@ fn vscode_storage_roots() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+fn decode_file_uri(uri: &str) -> Option<PathBuf> {
+    let raw = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::with_capacity(raw.len());
+    let raw_bytes = raw.as_bytes();
+    let mut index = 0;
+    while index < raw_bytes.len() {
+        if raw_bytes[index] == b'%' && index + 2 < raw_bytes.len() {
+            let pair = &raw[index + 1..index + 3];
+            if let Ok(byte) = u8::from_str_radix(pair, 16) {
+                bytes.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        bytes.push(raw_bytes[index]);
+        index += 1;
+    }
+    let mut decoded = String::from_utf8(bytes).ok()?;
+    if cfg!(windows) && decoded.starts_with('/') && decoded.as_bytes().get(2) == Some(&b':') {
+        decoded.remove(0);
+    }
+    Some(PathBuf::from(decoded))
+}
+
+fn path_key(path: &Path) -> String {
+    let normalized = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let value = normalized.to_string_lossy().replace('\\', "/");
+    let value = value.trim_end_matches('/');
+    if cfg!(windows) {
+        value.to_ascii_lowercase()
+    } else {
+        value.to_string()
+    }
+}
+
+fn storage_matches_scope(workspace: &Path, scope: &Path) -> bool {
+    let metadata = match fs::read_to_string(workspace.join("workspace.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    {
+        Some(value) => value,
+        None => return false,
+    };
+    let mut roots = Vec::new();
+    if let Some(folder) = metadata.get("folder").and_then(Value::as_str) {
+        if let Some(path) = decode_file_uri(folder) {
+            roots.push(path);
+        }
+    }
+    if let Some(folders) = metadata.get("folders").and_then(Value::as_array) {
+        roots.extend(
+            folders
+                .iter()
+                .filter_map(|folder| folder.get("uri").and_then(Value::as_str))
+                .filter_map(decode_file_uri),
+        );
+    }
+    if roots.is_empty() {
+        if let Some(workspace_uri) = metadata.get("workspace").and_then(Value::as_str)
+            && let Some(workspace_file) = decode_file_uri(workspace_uri)
+        {
+            let workspace_text = fs::read_to_string(&workspace_file).ok();
+            let workspace_folders = workspace_text
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|value| value.get("folders").and_then(Value::as_array).cloned());
+            if let Some(folders) = workspace_folders {
+                for folder in folders {
+                    if let Some(uri) = folder.get("uri").and_then(Value::as_str)
+                        && let Some(path) = decode_file_uri(uri)
+                    {
+                        roots.push(path);
+                    } else if let Some(path) = folder.get("path").and_then(Value::as_str) {
+                        let relative = PathBuf::from(path);
+                        roots.push(if relative.is_absolute() {
+                            relative
+                        } else if let Some(parent) = workspace_file.parent() {
+                            parent.join(relative)
+                        } else {
+                            relative
+                        });
+                    }
+                }
+            }
+            if roots.is_empty() {
+                if let Some(parent) = workspace_file.parent() {
+                    roots.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    let scope = path_key(scope);
+    roots.into_iter().any(|root| {
+        let root = path_key(&root);
+        scope == root || scope.starts_with(&format!("{root}/")) || root.starts_with(&format!("{scope}/"))
+    })
+}
+
 fn candidate_from_path(path: &Path, title: bool) -> Option<Value> {
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_INPUT_BYTES {
@@ -532,13 +688,16 @@ fn candidate_from_path(path: &Path, title: bool) -> Option<Value> {
     Some(candidate)
 }
 
-fn find_candidates(session_id: Option<&str>, include_titles: bool) -> Vec<Value> {
+fn find_candidates(session_id: Option<&str>, include_titles: bool, scope: Option<&Path>) -> Vec<Value> {
     let mut candidates = Vec::new();
     for storage in vscode_storage_roots() {
         let Ok(workspaces) = fs::read_dir(storage) else {
             continue;
         };
         for workspace in workspaces.flatten() {
+            if scope.is_some_and(|scope| !storage_matches_scope(&workspace.path(), scope)) {
+                continue;
+            }
             let chat_sessions = workspace.path().join("chatSessions");
             let Ok(sessions) = fs::read_dir(chat_sessions) else {
                 continue;
@@ -574,12 +733,15 @@ pub fn prepare_handoff(arguments: &Value) -> Value {
         .get("includeTitles")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let scope_path = string_argument(arguments, "workingDirectory")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("ZUMA_WORKSPACE_ROOT").map(PathBuf::from));
     let session_id = string_argument(arguments, "sessionId");
     let session_path = string_argument(arguments, "sessionPath").map(PathBuf::from);
     let path = if let Some(path) = session_path {
         path
     } else if session_id.is_some() {
-        let candidates = find_candidates(session_id, include_titles);
+        let candidates = find_candidates(session_id, include_titles, scope_path.as_deref());
         if candidates.len() != 1 {
             return json!({ "status": "candidates", "candidates": candidates, "selectionRequired": true });
         }
@@ -587,7 +749,7 @@ pub fn prepare_handoff(arguments: &Value) -> Value {
     } else {
         return json!({
             "status": "candidates",
-            "candidates": find_candidates(None, include_titles),
+            "candidates": find_candidates(None, include_titles, scope_path.as_deref()),
             "selectionRequired": true
         });
     };

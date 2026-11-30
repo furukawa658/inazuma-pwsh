@@ -203,6 +203,13 @@ fn read_lines(path: &Path) -> Result<Vec<String>, String> {
 }
 
 fn record_usage(tool: &str, source: &Path, response: &str) {
+    let source_bytes = fs::metadata(source)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    record_usage_bytes(tool, source_bytes, response.len());
+}
+
+fn record_usage_bytes(tool: &str, source_bytes: u64, response_bytes: usize) {
     static GATE: OnceLock<Mutex<()>> = OnceLock::new();
     let directory = env::temp_dir().join("inazuma-pwsh-logs");
     let path = directory.join("usage.jsonl");
@@ -210,13 +217,10 @@ fn record_usage(tool: &str, source: &Path, response: &str) {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
-    let source_bytes = fs::metadata(source)
-        .map(|metadata| metadata.len())
-        .unwrap_or(0);
     let entry = if tool == "search_files" || source_bytes == 0 {
         json!({ "time": time, "tool": tool, "countOnly": true })
     } else {
-        json!({ "time": time, "tool": tool, "sourceBytes": source_bytes, "responseBytes": response.len() })
+        json!({ "time": time, "tool": tool, "sourceBytes": source_bytes, "responseBytes": response_bytes })
     };
 
     let _guard = GATE.get_or_init(|| Mutex::new(())).lock().unwrap();
@@ -785,12 +789,13 @@ fn call_tool(
     if name == "prepare_handoff" {
         let payload = handoff::prepare_handoff(arguments);
         let response = payload.to_string();
-        let usage_path = arguments
-            .get("sessionPath")
+        let source_bytes = payload.get("sourceBytes").and_then(Value::as_u64).unwrap_or(0);
+        let response_bytes = payload.get("responseBytes").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let usage_name = params
+            .get("name")
             .and_then(Value::as_str)
-            .map(Path::new)
-            .unwrap_or_else(|| Path::new(""));
-        record_usage(name, usage_path, &response);
+            .unwrap_or(name);
+        record_usage_bytes(usage_name, source_bytes, response_bytes);
         let mut result = json!({ "content": [{ "type": "text", "text": response }] });
         bridge.output_budget.decorate_essential(&mut result);
         task_anchor::TaskAnchorStore::decorate_snapshot(&mut result, task_anchor);

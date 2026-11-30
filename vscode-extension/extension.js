@@ -13,7 +13,8 @@ Before using generic file-read or terminal tools, prefer Zuma MCP when the opera
 
 - Use \`zuma_read\` for file outlines, exact symbols or sections, log summaries, searches, and traces.
 - Use \`zuma_execute\` for builds, tests, lint, type-checking, and affected verification.
-- Use \`zuma_context\` for large evidence, semantic Git diffs, persistent task facts, and bounded handoffs.
+- Use \`zuma_context\` for large evidence, semantic Git diffs, and persistent task facts.
+- Use \`zuma_handoff\` to prepare a bounded summary before continuing in a new chat.
 - Use \`zuma_gate\` to honor repeated-failure and output-budget warnings. Diagnose the root cause before resetting it.
 - When a diagnostic response includes \`diagnosticContext\`, inspect that implementation symbol and \`gitDiff\` before reading the full file.
 
