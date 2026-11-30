@@ -66,7 +66,8 @@ async function main() {
                 return item;
             },
             showQuickPick(items) { picks = items; },
-            showInformationMessage() {}
+            showInformationMessage() {},
+            showWarningMessage() {}
         },
         commands: { registerCommand(id, handler) {
             commandHandlers.set(id, handler);
@@ -104,15 +105,15 @@ async function main() {
     assert.ok(fs.statSync(definition.command).size > 0);
     assert.ok(fs.statSync(path.join(__dirname, manifest.icon)).size > 0);
     assert.equal(manifest.capabilities.untrustedWorkspaces.supported, false);
-    assert.equal(manifest.version, '1.1.0');
-    assert.equal(manifest.displayName, 'Zuma MCP - Copilot Chat Log & Context Optimizer');
+    assert.equal(manifest.version, '1.2.0');
+    assert.equal(manifest.displayName, 'Zuma MCP - AI Coding Context Optimizer');
     assert.equal(manifest.publisher, 'ShunsukeF');
     assert.equal(manifest.repository?.url, 'https://github.com/furukawa658/inazuma-pwsh.git');
     assert.equal(manifest.bugs?.url, 'https://github.com/furukawa658/inazuma-pwsh/issues');
     assert.equal(manifest.homepage, 'https://github.com/furukawa658/inazuma-pwsh#readme');
     assert.ok(manifest.files.includes('THIRD-PARTY-NOTICES.txt'));
     assert.ok(fs.statSync(path.join(__dirname, 'THIRD-PARTY-NOTICES.txt')).size > 0);
-    assert.ok(manifest.scripts.package.includes('zuma-mcp-1.1.0-win32-x64.vsix'));
+    assert.ok(manifest.scripts.package.includes('zuma-mcp-1.2.0-win32-x64.vsix'));
     assert.ok(!manifest.scripts.package.includes('TEST-ONLY'));
 
     // Platform mapping
@@ -179,8 +180,13 @@ async function main() {
     gateStateText = JSON.stringify({ mode: 'incremental', tripped: [{ key: 'fixture' }] });
     await gateStateChanged();
     assert.equal(executionGateItem.text, '$(debug-breakpoint-log) Zuma: Breaker tripped');
+    assert.ok(commandHandlers.has('inazumaPwsh.setupAgentInstructions'));
     assert.ok(commandHandlers.has('inazumaPwsh.selectExecutionGateMode'));
     assert.ok(commandHandlers.has('inazumaPwsh.resetExecutionGate'));
+    const { mergeAgentInstructions } = sandbox.module.exports;
+    const merged = mergeAgentInstructions('# Project rules\n');
+    assert.ok(merged.includes('diagnosticContext'));
+    assert.equal(mergeAgentInstructions(merged), merged);
     await commandHandlers.get('inazumaPwsh.resetExecutionGate')();
     assert.equal(provider.provideMcpServerDefinitions()[0].env.ZUMA_EXECUTION_GATE_GENERATION, '1');
     for (const subscription of context.subscriptions) subscription.dispose();

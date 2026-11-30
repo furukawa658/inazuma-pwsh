@@ -46,6 +46,18 @@ function send(method, params, id) {
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params })}\n`);
 }
 
+async function stopChild(process) {
+  process.stdin.end();
+  if (process.exitCode !== null) return;
+  const exited = new Promise(resolve => process.once('exit', resolve));
+  process.kill();
+  await exited;
+}
+
+function remove(path, options = {}) {
+  return rm(path, { force: true, maxRetries: 20, retryDelay: 100, ...options });
+}
+
 function request(method, params, timeoutMs = 120000) {
   const id = nextId++;
   const response = new Promise((resolve, reject) => {
@@ -152,11 +164,11 @@ async function verifyTasks() {
     assert.equal(unknownTask.error.code, -32602);
     assert.equal(unknownTask.result, undefined);
   } finally {
-    taskChild.stdin.end();
-    taskChild.kill();
+    await stopChild(taskChild);
   }
 }
 
+let buildProject;
 try {
   const initialized = await request('initialize', {
     protocolVersion: '2024-11-05',
@@ -226,7 +238,7 @@ try {
     maxChars: 1000
   });
   assert.equal(plan.status, 'success');
-  await rm(budgetFixture, { recursive: true, force: true });
+  await remove(budgetFixture, { recursive: true });
 
   const anchor = await callTool('set_task_anchor', {
     goal: 'Verify the packaged Zuma server',
@@ -254,7 +266,7 @@ try {
   const smokeLog = path.join(tmpdir(), `zuma-real-log-${process.pid}.log`);
   await writeFile(smokeLog, '0 Error(s)\nreal smoke failure\nfinished');
   const summary = await callTool('summarize_log', { path: smokeLog, contextLines: 0, tailLines: 1 });
-  await rm(smokeLog, { force: true });
+  await remove(smokeLog);
   assert.equal(summary.matchedLines, 1, JSON.stringify(summary));
   assert.equal(summary.tail[0], '3: finished');
   const symbol = await callTool('read_symbol', {
@@ -311,9 +323,9 @@ try {
   assert.equal(resumed.data, 42);
   assert.ok(performance.now() - resumedAt < 3000, 'cancellation did not release the real worker');
   pending.delete(cancellation.id);
-  await rm(marker, { force: true });
+  await remove(marker);
 
-  const buildProject = await mkdtemp(path.join(tmpdir(), 'zuma-real-build-'));
+  buildProject = await mkdtemp(path.join(tmpdir(), 'zuma-real-build-'));
   const projectPath = path.join(buildProject, 'real-smoke.csproj');
   await writeFile(projectPath, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>');
   await writeFile(path.join(buildProject, 'Program.cs'), 'using System;\nConsole.WriteLine("real smoke");\n');
@@ -362,14 +374,13 @@ try {
   assert.match(handoff.handoffText, /Continue with release verification/);
   const cleared = await callTool('clear_task_anchor', {});
   assert.equal(cleared.status, 'cleared');
-  await rm(buildProject, { recursive: true, force: true });
   console.log('REAL_SMOKE_OK tools=33 anchor=true context_engine=true parallel=true cancellation=true dotnet_build=success handoff=success');
 } finally {
-  child.stdin.end();
-  child.kill();
-  await rm(verificationHistoryPath, { force: true });
-  await rm(capsuleDirectory, { recursive: true, force: true });
-  await rm(contextDirectory, { recursive: true, force: true });
+  await stopChild(child);
+  if (buildProject) await remove(buildProject, { recursive: true });
+  await remove(verificationHistoryPath);
+  await remove(capsuleDirectory, { recursive: true });
+  await remove(contextDirectory, { recursive: true });
 }
 
 const parent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });

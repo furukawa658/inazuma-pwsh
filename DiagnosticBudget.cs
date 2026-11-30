@@ -73,7 +73,7 @@ internal static class DiagnosticBudget
                 foreach (var name in new[] { "message", "stack" })
                     if (error[name] is JsonValue textNode && textNode.TryGetValue<string>(out var text))
                         yield return (error, name, text);
-        foreach (var name in new[] { "message", "stack", "summary", "codeContext" })
+        foreach (var name in new[] { "message", "stack", "summary", "codeContext", "code", "gitDiff" })
             if (item[name] is JsonValue textNode && textNode.TryGetValue<string>(out var text))
                 yield return (item, name, text);
     }

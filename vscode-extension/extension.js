@@ -1,9 +1,79 @@
 const vscode = require('vscode');
 const { watchFile, unwatchFile } = require('node:fs');
-const { access, chmod, readFile } = require('node:fs/promises');
+const { access, chmod, mkdir, readFile, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { version } = require('./package.json');
+
+const agentRoutingMarker = '<!-- zuma-mcp-agent-routing -->';
+const agentRoutingSection = `${agentRoutingMarker}
+## Tool Routing Rules (Zuma MCP)
+
+Before using generic file-read or terminal tools, prefer Zuma MCP when the operation matches a router:
+
+- Use \`zuma_read\` for file outlines, exact symbols or sections, log summaries, searches, and traces.
+- Use \`zuma_execute\` for builds, tests, lint, type-checking, and affected verification.
+- Use \`zuma_context\` for large evidence, semantic Git diffs, persistent task facts, and bounded handoffs.
+- Use \`zuma_gate\` to honor repeated-failure and output-budget warnings. Diagnose the root cause before resetting it.
+- When a diagnostic response includes \`diagnosticContext\`, inspect that implementation symbol and \`gitDiff\` before reading the full file.
+
+Use a dedicated \`sessionId\` for each task and keep substantial tasks inside a \`zuma_task\` anchor.`;
+
+function mergeAgentInstructions(existing) {
+    if (existing.includes(agentRoutingMarker)) return existing;
+    const prefix = existing.trimEnd();
+    return `${prefix}${prefix ? '\n\n' : ''}${agentRoutingSection}\n`;
+}
+
+function registerAgentSetup(context) {
+    context.subscriptions.push(vscode.commands.registerCommand('inazumaPwsh.setupAgentInstructions', async () => {
+        const roots = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file') ?? [];
+        if (roots.length === 0) {
+            vscode.window.showInformationMessage('Open a local workspace before setting up Zuma agent instructions.');
+            return;
+        }
+        let rootFolder = roots[0];
+        if (roots.length > 1) {
+            const pickedRoot = await vscode.window.showQuickPick(
+                roots.map(folder => ({ label: folder.name, description: folder.uri.fsPath, folder })),
+                { title: 'Zuma MCP: Select Workspace Folder', placeHolder: 'Choose where Zuma should add agent instructions' }
+            );
+            if (!pickedRoot) return;
+            rootFolder = pickedRoot.folder;
+        }
+        const selected = await vscode.window.showQuickPick([
+            { label: 'GitHub Copilot', targets: ['.github/copilot-instructions.md'] },
+            { label: 'Claude Code', targets: ['CLAUDE.md'] },
+            { label: 'Copilot + Claude Code', targets: ['.github/copilot-instructions.md', 'CLAUDE.md'] }
+        ], { title: 'Zuma MCP: Setup Agent Instructions', placeHolder: 'Choose which agent instruction files Zuma should update' });
+        if (!selected) return;
+        const pending = [];
+        for (const relativePath of selected.targets) {
+            const filePath = path.join(rootFolder.uri.fsPath, relativePath);
+            let existing = '';
+            try { existing = await readFile(filePath, 'utf8'); } catch (error) {
+                if (error?.code !== 'ENOENT') throw error;
+            }
+            const updated = mergeAgentInstructions(existing);
+            if (updated !== existing) pending.push({ filePath, relativePath, updated });
+        }
+        if (pending.length === 0) {
+            vscode.window.showInformationMessage('Zuma MCP routing rules are already configured in the selected workspace.');
+            return;
+        }
+        const confirmation = await vscode.window.showInformationMessage(
+            `Add a marked Zuma routing section to ${pending.map(item => item.relativePath).join(' and ')} in ${rootFolder.name}? Existing content will be preserved.`,
+            { modal: true },
+            'Add Rules'
+        );
+        if (confirmation !== 'Add Rules') return;
+        for (const item of pending) {
+            await mkdir(path.dirname(item.filePath), { recursive: true });
+            await writeFile(item.filePath, item.updated, 'utf8');
+        }
+        vscode.window.showInformationMessage(`Zuma MCP routing rules were added to ${pending.length} file${pending.length === 1 ? '' : 's'} in ${rootFolder.name}.`);
+    }));
+}
 
 const runtimeIds = {
     'win32-x64': 'win-x64',
@@ -59,6 +129,7 @@ function registerExecutionGate(context, changes, restartServer) {
     item.name = 'Zuma MCP execution gate';
     item.command = 'inazumaPwsh.selectExecutionGateMode';
     const configuration = () => vscode.workspace.getConfiguration('inazumaPwsh');
+    let wasTripped = false;
     const refresh = async () => {
         const enabled = configuration().get('executionGuard.enabled', true);
         const mode = configuration().get('executionGuard.mode', 'manual');
@@ -73,6 +144,10 @@ function registerExecutionGate(context, changes, restartServer) {
         item.tooltip = tripped
             ? 'Zuma stopped a repeated-failure loop. Click to change mode or use Reset Execution Gate.'
             : `Zuma execution gate mode: ${mode}. Click to change the workspace mode.`;
+        if (tripped && !wasTripped) {
+            vscode.window.showWarningMessage('Zuma MCP blocked a repeated build or test failure. Inspect the latest cause before retrying or resetting the gate.');
+        }
+        wasTripped = tripped;
         item.show();
     };
     watchFile(statePath, { interval: 1000 }, refresh);
@@ -184,9 +259,10 @@ function activate(context) {
             if (event.affectsConfiguration('inazumaPwsh.pwshPath') || event.affectsConfiguration('inazumaPwsh.executionGuard') || event.affectsConfiguration('inazumaPwsh.handoff')) changes.fire();
         }),
         vscode.workspace.onDidChangeWorkspaceFolders(() => changes.fire()));
+    registerAgentSetup(context);
     registerSavings(context);
     registerExecutionGate(context, changes, () => { executionGateGeneration++; });
     return provider;
 }
 
-module.exports = { activate, resolveExecutable, summarizeUsage };
+module.exports = { activate, mergeAgentInstructions, resolveExecutable, summarizeUsage };

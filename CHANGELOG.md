@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Attach `diagnosticContext` to failed builds and structured test diagnostics with the likely production symbol, bounded source, and the matching Git diff hunk. Prefer implementation frames over test frames and exclude vendor, external, and oversized files.
+- Add **Zuma MCP: Setup Agent Instructions** to append idempotent Copilot and Claude Code routing rules only after user confirmation, and notify VS Code when the repeated-failure circuit trips.
+- Expand Marketplace positioning and README onboarding to AI coding agents, including a Claude Code MCP registration path.
+- Reuse the proven semantic Git runner for bounded hunk extraction and keep responses within the existing 8,000-character diagnostic budget.
+
 ## 1.1.0
 
 - Add `zuma_execute` `verify_all` to select and run ordered checks from tracked and untracked Git changes, then return the first failure and compact step summaries.

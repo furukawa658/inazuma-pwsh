@@ -719,6 +719,7 @@ public sealed class DiagnosticTools(IHostApplicationLifetime lifetime, Execution
     {
         report = CodeContext.Add(report, workingDirectory, contextLines);
         var result = JsonNode.Parse(report)!.AsObject();
+        DiagnosticContext.Add(result, workingDirectory);
         if (execution.Status != "completed") result["status"] = execution.Status;
         result["fullLogPath"] = execution.FullLogPath;
         result["durationMs"] = execution.DurationMs;
@@ -781,10 +782,10 @@ public sealed class DiagnosticTools(IHostApplicationLifetime lifetime, Execution
             primaryFailure.Remove("attachments");
         }
 
-        json = DiagnosticBudget.Fit(result, 8000, "failures", "diagnostics", "errors", "warnings", "globalErrors");
+        json = DiagnosticBudget.Fit(result, 8000, "failures", "diagnosticContext", "diagnostics", "errors", "warnings", "globalErrors");
         if (json.Length <= 8000) return json;
 
-        foreach (var arrayName in new[] { "failures", "diagnostics", "errors", "warnings" })
+        foreach (var arrayName in new[] { "failures", "diagnosticContext", "diagnostics", "errors", "warnings" })
             if (result[arrayName] is JsonArray { Count: > 0 } items && items[0] is JsonObject first)
                 first.Remove("codeContext");
 

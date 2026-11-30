@@ -1,6 +1,8 @@
 name: publish
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   publish:
     strategy:
@@ -23,9 +25,37 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - run: node vscode-extension/build-target.mjs ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zuma-vsix-${{ matrix.target }}
+          path: artifacts/zuma-mcp-*-${{ matrix.target }}.vsix
+          if-no-files-found: error
       - name: Publish to Marketplace
         shell: bash
         working-directory: vscode-extension
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: npx vsce publish --packagePath ../artifacts/zuma-mcp-*-${{ matrix.target }}.vsix
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zuma-vsix-*
+          path: release-assets
+          merge-multiple: true
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./vscode-extension/package.json').version")
+          tag="v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/*.vsix --clobber
+          else
+            gh release create "$tag" release-assets/*.vsix --title "Zuma MCP $version" --generate-notes
+          fi
