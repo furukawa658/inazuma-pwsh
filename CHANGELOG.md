@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Scope handoff candidates to the active single-root or multi-root VS Code workspace instead of returning unrelated recent chats.
+- Keep bounded Git hunk summaries and the first changed implementation locations in handoffs even when the response must be trimmed.
+- Record `zuma_handoff` source and response bytes in `usage.jsonl` for both `sessionPath` and `sessionId` selection, and add a 300 KB regression budget proving under 2% response size.
+- Fix generated agent instructions to route bounded handoffs through `zuma_handoff` rather than `zuma_context`.
+
 ## 1.2.0
 
 - Attach `diagnosticContext` to failed builds and structured test diagnostics with the likely production symbol, bounded source, and the matching Git diff hunk. Prefer implementation frames over test frames and exclude vendor, external, and oversized files.
