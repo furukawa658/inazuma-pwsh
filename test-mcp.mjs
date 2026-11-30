@@ -1406,6 +1406,60 @@ process.exitCode = 1;
         const alone = await run([[nearPath, 10]], 2);
         assert.equal(alone.failures[0].codeContext, near.failures[0].codeContext);
     });
+    await check('diagnostic context prefers implementation symbols and Git diff', async () => {
+        const project = path.join(fixture, 'diagnostic-context');
+        const cliDirectory = path.join(project, 'node_modules', 'vitest');
+        await mkdir(cliDirectory, { recursive: true });
+        assert.equal(spawnSync('git', ['init', '-q', project]).status, 0);
+        spawnSync('git', ['-C', project, 'config', 'user.email', 'zuma@example.invalid']);
+        spawnSync('git', ['-C', project, 'config', 'user.name', 'Zuma Test']);
+        const implementation = path.join(project, 'pricing.ts');
+        const specPath = path.join(project, 'pricing.test.ts');
+        await writeFile(implementation, 'export function calculate(value: number) {\n  return value + 1;\n}\n');
+        await writeFile(specPath, 'import { calculate } from "./pricing";\ncalculate(2);\n');
+        assert.equal(spawnSync('git', ['-C', project, 'add', 'pricing.ts', 'pricing.test.ts']).status, 0);
+        assert.equal(spawnSync('git', ['-C', project, 'commit', '-qm', 'base']).status, 0);
+        await writeFile(implementation, 'export function calculate(value: number) {\n  return value;\n}\n');
+        const changed = spawnSync('git', ['-C', project, 'diff', '--no-color', '--no-ext-diff', '-U1', 'HEAD', '--', 'pricing.ts'], { encoding: 'utf8' });
+        assert.equal(changed.status, 0, changed.stderr);
+        assert.match(changed.stdout, /-  return value \+ 1;/);
+        const spec = specPath.replaceAll('\\', '/');
+        const source = implementation.replaceAll('\\', '/');
+        const payload = {
+            success: false,
+            testResults: [{
+                name: specPath,
+                status: 'failed',
+                assertionResults: [{
+                    fullName: 'calculate returns incremented value',
+                    status: 'failed',
+                    failureMessages: [`AssertionError: expected 2 to equal 3\n    at verify (${spec}:2:1)\n    at calculate (${source}:2:10)`]
+                }]
+            }]
+        };
+        await writeFile(path.join(cliDirectory, 'vitest.mjs'), `import fs from 'node:fs'; const out=process.argv.find(a=>a.startsWith('--outputFile.json=')).slice(18); fs.writeFileSync(out, JSON.stringify(${JSON.stringify(payload)})); process.exitCode=1;`);
+        const failed = await tool('run_vitest', { workingDirectory: project });
+        assert.equal(failed.status, 'error', JSON.stringify(failed));
+        assert.ok(failed.diagnosticContext, JSON.stringify(failed));
+        assert.equal(failed.diagnosticContext.length, 1, JSON.stringify(failed));
+        const context = failed.diagnosticContext[0];
+        assert.equal(context.file, 'pricing.ts');
+        assert.equal(context.symbol, 'calculate');
+        assert.match(context.code, /return value;/);
+        assert.match(context.gitDiff, /-  return value \+ 1;/);
+        assert.match(context.gitDiff, /\+  return value;/);
+        assert.match(failed.diagnosticContextHint, /Fix the code/);
+        assert.ok(JSON.stringify(failed.diagnosticContext).length <= 2500, JSON.stringify(failed.diagnosticContext).length);
+        await rm(failed.fullLogPath);
+
+        const relativeSource = 'src/../pricing.ts';
+        const relativePayload = structuredClone(payload);
+        relativePayload.testResults[0].assertionResults[0].failureMessages = [`AssertionError: expected 2 to equal 3\n    at Demo.PricingTests.Verifies() in pricing.test.ts:line 2\n    at Demo.Pricing.calculate() in ${relativeSource}:line 2`];
+        await writeFile(path.join(cliDirectory, 'vitest.mjs'), `import fs from 'node:fs'; const out=process.argv.find(a=>a.startsWith('--outputFile.json=')).slice(18); fs.writeFileSync(out, JSON.stringify(${JSON.stringify(relativePayload)})); process.exitCode=1;`);
+        const relative = await tool('run_vitest', { workingDirectory: project });
+        assert.equal(relative.diagnosticContext[0].file, 'pricing.ts', JSON.stringify(relative));
+        await rm(relative.fullLogPath);
+    });
     await check('run_vitest regressionsOnly lists tests that changed from passing to failing', async () => {
         const project = path.join(fixture, 'vitest-regressions');
         const cliDirectory = path.join(project, 'node_modules', 'vitest');
