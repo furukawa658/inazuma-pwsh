@@ -14,7 +14,7 @@ use sidecar::Sidecar;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -238,59 +238,6 @@ fn record_usage_bytes(tool: &str, source_bytes: u64, response_bytes: usize) {
         Ok(())
     })();
     let _ = result;
-}
-
-fn validate_pwsh_environment() -> Result<PathBuf, String> {
-    let executable = if cfg!(windows) { "pwsh.exe" } else { "pwsh" };
-    if let Some(explicit) = env::var_os("INAZUMA_PWSH_PATH")
-        && !explicit.is_empty()
-    {
-        let path = PathBuf::from(explicit);
-        if path.is_file() {
-            return Ok(path.canonicalize().unwrap_or(path));
-        }
-        return Err(format!(
-            "The specified INAZUMA_PWSH_PATH does not exist: {}. Fix or clear inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH).",
-            path.display()
-        ));
-    }
-
-    let mut directories = env::var_os("PATH")
-        .map(|path| env::split_paths(&path).collect::<Vec<_>>())
-        .unwrap_or_default();
-    if cfg!(windows) {
-        if let Some(program_files) = env::var_os("ProgramFiles") {
-            directories.push(PathBuf::from(program_files).join("PowerShell/7"));
-        }
-        if let Some(local_app_data) = env::var_os("LOCALAPPDATA") {
-            directories.push(PathBuf::from(local_app_data).join("Microsoft/WindowsApps"));
-        }
-        if let Some(profile) = env::var_os("USERPROFILE") {
-            directories.push(PathBuf::from(profile).join(".dotnet/tools"));
-        }
-    } else {
-        for path in [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/usr/bin",
-            "/snap/bin",
-        ] {
-            directories.push(PathBuf::from(path));
-        }
-        if let Some(home) = env::var_os("HOME") {
-            directories.push(PathBuf::from(home).join(".dotnet/tools"));
-        }
-    }
-
-    for directory in directories {
-        let path = directory.join(executable);
-        if path.is_file() {
-            return Ok(path.canonicalize().unwrap_or(path));
-        }
-    }
-    Err(format!(
-        "Could not locate {executable} in PATH or the standard install locations. PowerShell 7 or higher is required. Install it, restart VS Code, or set inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH) to the absolute path of {executable}."
-    ))
 }
 
 fn markdown_outline(lines: &[String]) -> Vec<OutlineEntry> {
@@ -985,10 +932,6 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if let Err(error) = validate_pwsh_environment() {
-        eprintln!("InazumaPwsh cannot start: {error}");
-        std::process::exit(1);
-    }
     if let Some(process_id) = parent {
         watch_parent(process_id);
     }

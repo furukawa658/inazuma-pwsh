@@ -74,6 +74,71 @@ function textResult(message) {
   return JSON.parse(message.result.content.find(item => item.type === 'text').text);
 }
 
+async function verifyPwshIsOptional() {
+  const optionalChild = spawn(executable, [], {
+    cwd: root,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      INAZUMA_PWSH_PATH: path.join(tmpdir(), `missing-pwsh-${process.pid}`),
+      ZUMA_HANDOFF_ENABLED: 'true',
+      ZUMA_WORKSPACE_ROOT: root
+    }
+  });
+  const optionalPending = new Map();
+  let optionalNextId = 1;
+  let optionalStderr = '';
+  optionalChild.stderr.on('data', chunk => { optionalStderr += chunk; });
+  createInterface({ input: optionalChild.stdout }).on('line', line => {
+    const message = JSON.parse(line);
+    const waiter = optionalPending.get(message.id);
+    if (!waiter) return;
+    optionalPending.delete(message.id);
+    clearTimeout(waiter.timer);
+    waiter.resolve(message);
+  });
+  const optionalRequest = (method, params, timeoutMs = 20000) => {
+    const id = optionalNextId++;
+    const response = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`No optional-runtime response for ${method}: ${optionalStderr}`)), timeoutMs);
+      optionalPending.set(id, { resolve, reject, timer });
+    });
+    optionalChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    return response;
+  };
+  try {
+    const initialized = await optionalRequest('initialize', {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'zuma-optional-pwsh-smoke', version: '1.0.0' }
+    });
+    assert.ok(initialized.result?.serverInfo, optionalStderr);
+    optionalChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} })}\n`);
+
+    const tools = await optionalRequest('tools/list', {});
+    assert.equal(tools.result.tools.length, 7, JSON.stringify(tools.result.tools));
+    const peek = textResult(await optionalRequest('tools/call', {
+      name: 'zuma_read',
+      arguments: { operation: 'peek_file', path: path.join(root, 'README.md') }
+    }));
+    assert.equal(peek.status, 'success', JSON.stringify(peek));
+    const sessions = textResult(await optionalRequest('tools/call', {
+      name: 'zuma_shell',
+      arguments: { operation: 'list_sessions' }
+    }));
+    assert.equal(sessions.status, 'success', JSON.stringify(sessions));
+    const unavailable = textResult(await optionalRequest('tools/call', {
+      name: 'zuma_shell',
+      arguments: { operation: 'execute', script: 'Get-Date', sessionId: 'missing-pwsh' }
+    }));
+    assert.equal(unavailable.status, 'error', JSON.stringify(unavailable));
+    assert.equal(unavailable.code, 'PWSH_NOT_FOUND', JSON.stringify(unavailable));
+    assert.ok(unavailable.hint.includes('inazumaPwsh.pwshPath'), JSON.stringify(unavailable));
+  } finally {
+    await stopChild(optionalChild);
+  }
+}
+
 async function verifyTasks() {
   const taskChild = spawn(executable, [], {
     cwd: root,
@@ -180,6 +245,7 @@ try {
 
   const tools = await request('tools/list', {}).response;
   assert.deepEqual(tools.result.tools.map(tool => tool.name).sort(), ['zuma_context', 'zuma_execute', 'zuma_gate', 'zuma_handoff', 'zuma_read', 'zuma_shell', 'zuma_task']);
+  await verifyPwshIsOptional();
   assert.deepEqual(initialized.result.capabilities.extensions['io.modelcontextprotocol/tasks'], {});
   await verifyTasks();
 

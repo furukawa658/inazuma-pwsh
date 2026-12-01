@@ -5,6 +5,8 @@ using System.Text.Json;
 
 namespace InazumaPwsh;
 
+internal sealed class PowerShellRuntimeNotFoundException(string message) : FileNotFoundException(message);
+
 public sealed class PowerShellSession : IDisposable
 {
     private readonly SemaphoreSlim _semaphore = new(1, 1);
@@ -60,7 +62,7 @@ public sealed class PowerShellSession : IDisposable
             {
                 return Path.GetFullPath(overridePath);
             }
-            throw new FileNotFoundException($"The specified INAZUMA_PWSH_PATH does not exist: {overridePath}. Fix or clear inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH).");
+            throw new PowerShellRuntimeNotFoundException($"The specified INAZUMA_PWSH_PATH does not exist: {overridePath}. Fix or clear inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH).");
         }
 
         var executableName = OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh";
@@ -90,7 +92,7 @@ public sealed class PowerShellSession : IDisposable
             if (File.Exists(candidate)) return Path.GetFullPath(candidate);
         }
 
-        throw new FileNotFoundException($"Could not locate {executableName} in PATH or the standard install locations. PowerShell 7 or higher is required. Install it, restart VS Code, or set inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH) to the absolute path of {executableName}.");
+        throw new PowerShellRuntimeNotFoundException($"Could not locate {executableName} in PATH or the standard install locations. PowerShell 7 or higher is required. Install it, restart VS Code, or set inazumaPwsh.pwshPath (INAZUMA_PWSH_PATH) to the absolute path of {executableName}.");
     }
 
     private static string ResolveWorkerPath()
@@ -318,6 +320,10 @@ public sealed class PowerShellSession : IDisposable
                 durationMs = 0L
             });
         }
+        catch (PowerShellRuntimeNotFoundException error)
+        {
+            return PowerShellUnavailableResponse(error);
+        }
         finally
         {
             _semaphore.Release();
@@ -523,6 +529,11 @@ public sealed class PowerShellSession : IDisposable
             if (output != null) response["output"] = output;
             return JsonDefaults.Serialize(response);
         }
+        catch (PowerShellRuntimeNotFoundException error)
+        {
+            sw.Stop();
+            return PowerShellUnavailableResponse(error, sw.ElapsedMilliseconds);
+        }
         finally
         {
             if (!deferredCleanup)
@@ -531,6 +542,17 @@ public sealed class PowerShellSession : IDisposable
             }
         }
     }
+
+    private static string PowerShellUnavailableResponse(PowerShellRuntimeNotFoundException error, long durationMs = 0L) => JsonDefaults.Serialize(new
+    {
+        status = "error",
+        code = "PWSH_NOT_FOUND",
+        data = (object?)null,
+        errors = new[] { error.Message },
+        hint = "Install PowerShell 7 or set inazumaPwsh.pwshPath. Other Zuma tools remain available.",
+        warnings = Array.Empty<string>(),
+        durationMs
+    });
 
     private static string StoppingResponse() => JsonDefaults.Serialize(new
     {
