@@ -1,8 +1,10 @@
 #![recursion_limit = "256"]
 
+mod ast;
 mod budget_guard;
 mod file_tools;
 mod handoff;
+mod impact;
 mod read_guard;
 mod sidecar;
 mod task_anchor;
@@ -376,14 +378,23 @@ fn peek_file(arguments: &Value) -> Value {
     };
     let kind = determine_kind(path);
     let file_bytes = fs::metadata(path).map(|metadata| metadata.len()).unwrap_or(0);
-    let mut entries = if kind == "markdown" {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("");
+    let ast_outline = if ast::supports_extension(extension) {
+        ast::outline(path, &lines.join("\n")).ok()
+    } else {
+        None
+    };
+    let mut entries = if let Some(entries) = ast_outline {
+        entries
+    } else if kind == "markdown" {
         markdown_outline(&lines)
     } else if kind == "code" {
         file_tools::code_outline(
             &lines,
-            path.extension()
-                .and_then(|value| value.to_str())
-                .is_some_and(|value| value.eq_ignore_ascii_case("py")),
+            extension.eq_ignore_ascii_case("py"),
         )
     } else {
         text_outline(&lines)
@@ -491,7 +502,7 @@ fn tool_definitions() -> Value {
         { "name": "zuma_shell", "description": "Run PowerShell commands in a persistent session that keeps the working directory and variables. Use this instead of the generic terminal tool for any shell command; output is size-bounded and the full log path is returned. Operation: execute, reset_session, or list_sessions.", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["execute", "reset_session", "list_sessions"] }, "script": { "type": "string" }, "timeoutSeconds": { "type": "integer" }, "workingDirectory": { "type": "string" }, "maxOutputChars": { "type": "integer" }, "sessionId": { "type": "string" }, "compactResponse": { "type": "boolean" } }, "required": ["operation"] } },
         { "name": "zuma_execute", "description": "Run builds, tests, and linters and get a compact result (failing tests and new diagnostics only) instead of raw terminal output. Failed structured diagnostics include diagnosticContext with likely implementation symbols and matching Git diff hunks when available; inspect that context before another full file read. Use this instead of running dotnet, bun test, pytest, vitest, tsc, eslint, cargo, or playwright in a terminal. Operation selects verify_all (ordered checks for changed files), dotnet_build, dotnet_test, affected_tests (tests for Git-changed files only), playwright, bun_test, pytest, vitest, tsc, eslint, or cargo_check.", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["verify_all", "dotnet_build", "dotnet_test", "affected_tests", "playwright", "bun_test", "pytest", "vitest", "tsc", "eslint", "cargo_check"] }, "workingDirectory": { "type": "string" }, "testArgs": { "type": "array", "items": { "type": "string" } }, "tscArgs": { "type": "array", "items": { "type": "string" } }, "eslintArgs": { "type": "array", "items": { "type": "string" } }, "cargoArgs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "includeWarnings": { "type": "boolean" }, "onlyNew": { "type": "boolean" }, "regressionsOnly": { "type": "boolean" }, "continueOnError": { "type": "boolean" }, "timeoutSeconds": { "type": "integer" }, "contextLines": { "type": "integer" }, "compactResponse": { "type": "boolean" }, "pythonPath": { "type": "string" } }, "required": ["operation", "workingDirectory"] } },
         { "name": "zuma_read", "description": "Read files and logs with bounded output instead of reading whole files. Use before opening a large file or log. Operation selects peek_file (outline of a large file), read_section (line range or heading), read_symbol (one function or class), summarize_log (errors and tail of a log), search_files (regex or literal search across files), or inspect_playwright_trace.", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["peek_file", "read_section", "read_symbol", "summarize_log", "search_files", "inspect_playwright_trace"] }, "path": { "type": "string" }, "pattern": { "type": "string" }, "symbol": { "type": "string" }, "query": { "type": "string" }, "startLine": { "type": "integer" }, "endLine": { "type": "integer" }, "workingDirectory": { "type": "string" }, "tracePath": { "type": "string" }, "maxChars": { "type": "integer" }, "maxResults": { "type": "integer" }, "maxPerFile": { "type": "integer" }, "contextLines": { "type": "integer" }, "tailLines": { "type": "integer" }, "literal": { "type": "boolean" }, "exclude": { "type": "array", "items": { "type": "string" } }, "ranges": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object" }] } } }, "required": ["operation"] } },
-        { "name": "zuma_context", "description": "Keep large evidence and working notes outside the chat. Operation selects store_capsule and query_capsule (save a large log or output, then query only the lines needed), semantic_git_diff (declaration-level summary of uncommitted changes), remember and query (store and search facts, decisions, unknowns, and next actions), compile (grouped summary of stored records), or plan_read (rank files to read for a question).", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["store_capsule", "query_capsule", "semantic_git_diff", "remember", "query", "compile", "plan_read"] }, "kind": { "type": "string" }, "content": { "type": "string" }, "sourcePath": { "type": "string" }, "workingDirectory": { "type": "string" }, "label": { "type": "string" }, "capsuleId": { "type": "string" }, "baseCapsuleId": { "type": "string" }, "query": { "type": "string" }, "key": { "type": "string" }, "value": { "type": "string" }, "evidence": { "type": "string" }, "goal": { "type": "string" }, "baseRef": { "type": "string" }, "path": { "type": "string" }, "onlyUnseen": { "type": "boolean" }, "onlyActive": { "type": "boolean" }, "includeEvidence": { "type": "boolean" }, "paths": { "type": "array", "items": { "type": "string" } }, "maxResults": { "type": "integer" }, "maxRecommendations": { "type": "integer" }, "maxChars": { "type": "integer" } }, "required": ["operation", "workingDirectory"] } },
+        { "name": "zuma_context", "description": "Keep large evidence and working notes outside the chat. Operation selects store_capsule and query_capsule (save a large log or output, then query only the lines needed), semantic_git_diff (declaration-level summary of uncommitted changes), analyze_impact (bounded syntactic callers, tests, risk, and scope breaches for a change), remember and query (store and search facts, decisions, unknowns, and next actions), compile (grouped summary of stored records), or plan_read (rank files to read for a question).", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["store_capsule", "query_capsule", "semantic_git_diff", "analyze_impact", "remember", "query", "compile", "plan_read"] }, "kind": { "type": "string" }, "content": { "type": "string" }, "sourcePath": { "type": "string" }, "workingDirectory": { "type": "string" }, "label": { "type": "string" }, "capsuleId": { "type": "string" }, "baseCapsuleId": { "type": "string" }, "query": { "type": "string" }, "key": { "type": "string" }, "value": { "type": "string" }, "evidence": { "type": "string" }, "goal": { "type": "string" }, "baseRef": { "type": "string" }, "path": { "type": "string" }, "targetSymbol": { "type": "string" }, "targetPath": { "type": "string" }, "maxDepth": { "type": "integer", "minimum": 1, "maximum": 5 }, "onlyUnseen": { "type": "boolean" }, "onlyActive": { "type": "boolean" }, "includeEvidence": { "type": "boolean" }, "paths": { "type": "array", "items": { "type": "string" } }, "maxResults": { "type": "integer" }, "maxRecommendations": { "type": "integer" }, "maxChars": { "type": "integer" } }, "required": ["operation", "workingDirectory"] } },
         { "name": "zuma_gate", "description": "Inspect or change execution-loop protection (operation get, set, reset), or manage response budgets (operation set_budget, clear_budget).", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["get", "set", "reset", "set_budget", "clear_budget"] }, "mode": { "type": "string", "enum": ["manual", "incremental", "milestone"] }, "enabled": { "type": "boolean" }, "repeatFailureThreshold": { "type": "integer" }, "historySeconds": { "type": "integer" }, "skipRedPhase": { "type": "boolean" }, "workspaceKey": { "type": "string" }, "budgetChars": { "type": "integer", "minimum": 1 }, "budgetUnit": { "type": "string", "enum": ["characters"] } }, "required": ["operation"] } },
         { "name": "zuma_handoff", "description": "Prepare a bounded summary of a chat session to continue the work in a new chat (operation prepare).", "inputSchema": { "type": "object", "properties": { "operation": { "type": "string", "enum": ["prepare"] }, "sessionPath": { "type": "string" }, "sessionId": { "type": "string" }, "workingDirectory": { "type": "string" }, "includeTitles": { "type": "boolean" }, "nextActionHint": { "type": "string" }, "maxChars": { "type": "integer" } }, "required": ["operation"] } }
     ] })
@@ -612,6 +623,12 @@ fn forward_protocol_response(client_id: &Value, response: Result<Value, String>)
 }
 
 fn can_handle_locally(name: &str, arguments: &Value) -> bool {
+    if name == "semantic_git_diff" {
+        return ast::supports_semantic_git_diff(arguments);
+    }
+    if name == "analyze_impact" {
+        return true;
+    }
     let Some(path) = arguments.get("path").and_then(Value::as_str) else {
         return false;
     };
@@ -649,6 +666,15 @@ fn can_handle_locally(name: &str, arguments: &Value) -> bool {
                 && arguments.get("query").is_none()
                 && arguments.get("ranges").is_none()
                 && arguments.get("startLine").and_then(Value::as_u64).is_some()
+        }
+        "read_symbol" => {
+            path.is_absolute()
+                && path.is_file()
+                && path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(ast::supports_extension)
+                && fs::read_to_string(path).is_ok()
         }
         _ => false,
     }
@@ -710,6 +736,7 @@ fn routed_params(params: &Value) -> Option<(String, Value)> {
             "store_capsule" => "store_capsule",
             "query_capsule" => "query_capsule",
             "semantic_git_diff" => "semantic_git_diff",
+            "analyze_impact" => "analyze_impact",
             "remember" => "remember_context",
             "query" => "query_context",
             "compile" => "compile_context",
@@ -796,11 +823,14 @@ fn call_tool(
         let action = || match name {
             "peek_file" => peek_file(arguments),
             "read_section" => read_section(arguments),
+            "read_symbol" => ast::read_symbol(arguments),
             "search_files" => file_tools::search_files(arguments),
             "summarize_log" => file_tools::summarize_log(arguments),
+            "semantic_git_diff" => ast::semantic_git_diff(arguments),
+            "analyze_impact" => impact::analyze(arguments, task_anchor),
             _ => unreachable!(),
         };
-        let payload = if matches!(name, "peek_file" | "read_section" | "summarize_log") {
+        let payload = if matches!(name, "peek_file" | "read_section" | "read_symbol" | "summarize_log") {
             bridge.read_guard.track(name, arguments, action)
         } else {
             action()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -309,6 +309,28 @@ try {
   });
   assert.equal(plan.status, 'success');
   await remove(budgetFixture, { recursive: true });
+
+  const impactFixture = await mkdtemp(path.join(tmpdir(), 'zuma-real-impact-'));
+  await mkdir(path.join(impactFixture, 'tests'), { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: impactFixture });
+  await writeFile(path.join(impactFixture, 'Service.cs'), 'public class Service\n{\n    public int OldName(int value) => value;\n}\n');
+  await writeFile(path.join(impactFixture, 'Controller.cs'), 'public class Controller\n{\n    public int Handle(Service service) => service.OldName(1);\n}\n');
+  await writeFile(path.join(impactFixture, 'tests', 'ServiceTests.cs'), 'public class ServiceTests\n{\n    public int Existing() => new Service().OldName(1);\n}\n');
+  execFileSync('git', ['add', '.'], { cwd: impactFixture });
+  execFileSync('git', ['-c', 'user.name=Zuma Smoke', '-c', 'user.email=zuma-smoke@example.invalid', 'commit', '-q', '-m', 'fixture'], { cwd: impactFixture });
+  await writeFile(path.join(impactFixture, 'Service.cs'), 'public class Service\n{\n    public long NewName(int value) => value;\n}\n');
+  const impact = await callTool('zuma_context', {
+    operation: 'analyze_impact',
+    workingDirectory: impactFixture,
+    baseRef: 'HEAD',
+    maxDepth: 3,
+    maxChars: 6000
+  });
+  assert.equal(impact.status, 'success', JSON.stringify(impact));
+  assert.equal(impact.resolution, 'tree-sitter-simple-name');
+  assert.ok(impact.impactedCallers.some(node => node.callerSymbol === 'Controller.Handle'), JSON.stringify(impact));
+  assert.ok(impact.affectedTests.some(node => node.testFile === 'tests/ServiceTests.cs'), JSON.stringify(impact));
+  await remove(impactFixture, { recursive: true });
 
   const anchor = await callTool('set_task_anchor', {
     goal: 'Verify the packaged Zuma server',
