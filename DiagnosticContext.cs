@@ -142,6 +142,13 @@ internal static class DiagnosticContext
                 ["gitDiff"] = diff
             };
             var serializedLength = node.ToJsonString(JsonDefaults.Options).Length;
+            var relatedBudget = Math.Min(600, budget - serializedLength - 32);
+            if (relatedBudget >= 180)
+            {
+                var related = ReadRelatedSymbols(root, path, symbol, title, relatedBudget);
+                if (related.Count > 0) node["relatedSymbols"] = related;
+                serializedLength = node.ToJsonString(JsonDefaults.Options).Length;
+            }
             if (serializedLength > budget)
             {
                 var overflow = serializedLength - budget + 16;
@@ -160,6 +167,120 @@ internal static class DiagnosticContext
         {
             return null;
         }
+    }
+
+    private static JsonArray ReadRelatedSymbols(string root, string sourcePath, string? symbol, string? title, int budget)
+    {
+        var related = new JsonArray();
+        if (string.IsNullOrWhiteSpace(title)) return related;
+        var typeNames = Regex.Matches(title, @"\b[A-Z][A-Za-z0-9_]*\b")
+            .Select(match => match.Value)
+            .Where(value => !string.Equals(value, symbol, StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .Take(4)
+            .ToArray();
+        var files = SearchCodeFiles(root, 400);
+        foreach (var typeName in typeNames)
+        {
+            foreach (var file in files)
+            {
+                var item = ReadDeclaration(root, file, typeName, "type", budget - related.ToJsonString(JsonDefaults.Options).Length);
+                if (item == null) continue;
+                related.Add(item);
+                break;
+            }
+            if (related.Count >= 2) return related;
+        }
+        if (!string.IsNullOrWhiteSpace(symbol))
+        {
+            foreach (var file in files)
+            {
+                if (string.Equals(file, sourcePath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
+                var caller = ReadCaller(root, file, symbol, budget - related.ToJsonString(JsonDefaults.Options).Length);
+                if (caller == null) continue;
+                related.Add(caller);
+                if (related.Count >= 2) break;
+            }
+        }
+        return related;
+    }
+
+    private static JsonObject? ReadDeclaration(string root, string file, string requestedSymbol, string kind, int budget)
+    {
+        if (budget < 120 || !File.Exists(file) || new FileInfo(file).Length > MaxFileBytes) return null;
+        var (lines, _, _) = FileOutline.ReadAndDecodeFile(file);
+        var entry = FileOutline.GetOutline(file, lines, "code")
+            .FirstOrDefault(candidate => string.Equals(FileOutline.GetDeclaredSymbol(candidate.Title), requestedSymbol, StringComparison.Ordinal));
+        if (entry == null) return null;
+        var end = Math.Min(lines.Length, Math.Min(FileOutline.GetDeclaredEnd(file, lines, entry), entry.Start + 5));
+        var node = new JsonObject
+        {
+            ["kind"] = kind,
+            ["file"] = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'),
+            ["symbol"] = requestedSymbol,
+            ["startLine"] = entry.Start,
+            ["endLine"] = end,
+            ["code"] = FormatLines(lines, entry.Start, end, Math.Max(80, budget - 140))
+        };
+        return node.ToJsonString(JsonDefaults.Options).Length <= budget ? node : null;
+    }
+
+    private static JsonObject? ReadCaller(string root, string file, string requestedSymbol, int budget)
+    {
+        if (budget < 140 || !File.Exists(file) || new FileInfo(file).Length > MaxFileBytes) return null;
+        var (lines, _, _) = FileOutline.ReadAndDecodeFile(file);
+        var text = string.Join('\n', lines);
+        var match = Regex.Match(text, $@"\b{Regex.Escape(requestedSymbol)}\s*\(", RegexOptions.CultureInvariant);
+        if (!match.Success) return null;
+        var line = text.AsSpan(0, match.Index).Count('\n') + 1;
+        var entry = FileOutline.GetOutline(file, lines, "code")
+            .LastOrDefault(candidate => candidate.Start <= line && line <= candidate.End);
+        if (entry == null) return null;
+        var caller = FileOutline.GetDeclaredSymbol(entry.Title) ?? $"L{line}";
+        if (string.Equals(caller, requestedSymbol, StringComparison.Ordinal)) return null;
+        var start = Math.Max(entry.Start, line - 1);
+        var end = Math.Min(lines.Length, Math.Min(entry.End, line + 2));
+        var node = new JsonObject
+        {
+            ["kind"] = "caller",
+            ["file"] = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'),
+            ["symbol"] = caller,
+            ["startLine"] = start,
+            ["endLine"] = end,
+            ["code"] = FormatLines(lines, start, end, Math.Max(80, budget - 140))
+        };
+        return node.ToJsonString(JsonDefaults.Options).Length <= budget ? node : null;
+    }
+
+    private static List<string> SearchCodeFiles(string root, int maximum)
+    {
+        var result = new List<string>();
+        var directories = new Stack<string>();
+        directories.Push(root);
+        while (directories.Count > 0 && result.Count < maximum)
+        {
+            var directory = directories.Pop();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(directory))
+                {
+                    var extension = Path.GetExtension(file).ToLowerInvariant();
+                    if (extension is ".cs" or ".ts" or ".tsx" or ".js" or ".jsx" or ".mjs" or ".cjs" or ".py" or ".go" or ".rs" or ".java" or ".kt")
+                        result.Add(file);
+                    if (result.Count >= maximum) break;
+                }
+                foreach (var child in Directory.EnumerateDirectories(directory).Reverse())
+                {
+                    var name = Path.GetFileName(child);
+                    if (IgnoredSegments.Contains(name, StringComparer.OrdinalIgnoreCase) || name is ".git" or ".github") continue;
+                    directories.Push(child);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return result.OrderBy(file => file, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToList();
     }
 
     private static string FormatLines(string[] lines, int start, int end, int budget)
