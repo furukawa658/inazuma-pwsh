@@ -186,8 +186,12 @@ async function verifyTasks() {
     }).response).result;
     assert.equal(JSON.parse(anchorResult.content[0].text).status, 'set');
     const completedTask = (await taskRequest('tools/call', {
-      name: 'execute_powershell',
-      arguments: { script: 'Start-Sleep -Milliseconds 50; 42', sessionId: 'task-complete' },
+      name: 'zuma_shell',
+      arguments: {
+        operation: 'execute',
+        script: 'Start-Sleep -Milliseconds 50; 42',
+        sessionId: 'task-complete'
+      },
       _meta: taskMeta
     }).response).result;
     assert.equal(completedTask.resultType, 'task', JSON.stringify(completedTask));

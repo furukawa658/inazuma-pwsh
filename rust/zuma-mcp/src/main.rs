@@ -157,6 +157,48 @@ struct Request {
     params: Value,
 }
 
+struct DispatchEnvelope {
+    raw_name: String,
+    action: String,
+    arguments: Value,
+    forwarded_params: Value,
+}
+
+impl DispatchEnvelope {
+    fn from_params(params: &Value) -> Result<Self, String> {
+        let raw_name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("Tool name is required.")?;
+        let raw_arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
+        let routed = routed_params(params);
+        let (action, arguments, forwarded_params) = if let Some((action, arguments)) = routed {
+            let forwarded = json!({
+                "name": action,
+                "arguments": arguments,
+                "_meta": params.get("_meta").cloned().unwrap_or(Value::Null)
+            });
+            (action, arguments, forwarded)
+        } else {
+            (raw_name.to_string(), raw_arguments, params.clone())
+        };
+        Ok(Self {
+            raw_name: raw_name.to_string(),
+            action,
+            arguments,
+            forwarded_params,
+        })
+    }
+
+    fn is_serialized_state_call(&self) -> bool {
+        matches!(
+            self.action.as_str(),
+            "set_task_anchor" | "get_task_anchor" | "clear_task_anchor" | "set_output_budget"
+                | "clear_output_budget"
+        )
+    }
+}
+
 #[derive(Clone)]
 struct OutlineEntry {
     start: usize,
@@ -697,22 +739,16 @@ fn call_tool(
     bridge: &Bridge,
     task_anchor: Option<&Value>,
 ) -> Value {
-    let routed = routed_params(params);
-    let arguments = routed
-        .as_ref()
-        .map(|(_, routed_arguments)| routed_arguments)
-        .or_else(|| params.get("arguments"))
-        .unwrap_or(&Value::Null);
-    let routed_name = routed.as_ref().map(|(name, _)| name.as_str());
-    let name = match routed_name.or_else(|| params.get("name").and_then(Value::as_str)) {
-        Some(name) => name,
-        None => {
-            return json!({ "content": [{ "type": "text", "text": "{\"status\":\"error\",\"message\":\"Tool name is required.\"}" }], "isError": true });
+    let envelope = match DispatchEnvelope::from_params(params) {
+        Ok(envelope) => envelope,
+        Err(message) => {
+            return json!({ "content": [{ "type": "text", "text": json!({ "status": "error", "message": message }).to_string() }], "isError": true });
         }
     };
+    let name = envelope.action.as_str();
+    let arguments = &envelope.arguments;
 
-    if routed.is_some()
-        && let Some(message) = missing_required_arguments(name, arguments)
+    if let Some(message) = missing_required_arguments(name, arguments)
     {
         return json!({ "content": [{ "type": "text", "text": json!({ "status": "error", "message": message }).to_string() }], "isError": true });
     }
@@ -738,11 +774,7 @@ fn call_tool(
         let response = payload.to_string();
         let source_bytes = payload.get("sourceBytes").and_then(Value::as_u64).unwrap_or(0);
         let response_bytes = payload.get("responseBytes").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let usage_name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or(name);
-        record_usage_bytes(usage_name, source_bytes, response_bytes);
+        record_usage_bytes(&envelope.raw_name, source_bytes, response_bytes);
         let mut result = json!({ "content": [{ "type": "text", "text": response }] });
         bridge.output_budget.decorate_essential(&mut result);
         task_anchor::TaskAnchorStore::decorate_snapshot(&mut result, task_anchor);
@@ -750,8 +782,11 @@ fn call_tool(
     }
 
     if uses_task_protocol(params) {
-        let mut result =
-            forward_response(bridge.task_request_for(client_id, "tools/call", params.clone()));
+        let mut result = forward_response(bridge.task_request_for(
+            client_id,
+            "tools/call",
+            envelope.forwarded_params.clone(),
+        ));
         bridge.output_budget.decorate(&mut result, false);
         task_anchor::TaskAnchorStore::decorate_snapshot(&mut result, task_anchor);
         return result;
@@ -780,16 +815,7 @@ fn call_tool(
         return result;
     }
 
-    let forwarded_params = if let Some((routed_name, routed_arguments)) = routed.as_ref() {
-        json!({
-            "name": routed_name,
-            "arguments": routed_arguments,
-            "_meta": params.get("_meta").cloned().unwrap_or(Value::Null)
-        })
-    } else {
-        params.clone()
-    };
-    let response = bridge.request_for(client_id, "tools/call", forwarded_params);
+    let response = bridge.request_for(client_id, "tools/call", envelope.forwarded_params.clone());
     handoff::record_verification(name, arguments, &response);
     let mut result = forward_response(response);
     bridge.output_budget.decorate(&mut result, true);
@@ -873,18 +899,15 @@ fn run() -> io::Result<()> {
                 continue;
             }
         };
-        let is_state_call = request.method == "tools/call"
-            && request.params.get("name").and_then(Value::as_str).is_some_and(|name| {
-                matches!(
-                    name,
-                    "set_task_anchor" | "get_task_anchor" | "clear_task_anchor"
-                ) || (name == "zuma_gate"
-                    && request.params.get("arguments")
-                        .and_then(|arguments| arguments.get("operation"))
-                        .and_then(Value::as_str)
-                        .is_some_and(|operation| matches!(operation, "set_budget" | "clear_budget")))
-            });
-        if is_state_call {
+        let dispatch = if request.method == "tools/call" {
+            DispatchEnvelope::from_params(&request.params).ok()
+        } else {
+            None
+        };
+        if dispatch
+            .as_ref()
+            .is_some_and(DispatchEnvelope::is_serialized_state_call)
+        {
             if let Some(response) = handle_request(request, &bridge, None) {
                 let mut output = stdout.lock().unwrap();
                 writeln!(output, "{response}")?;
@@ -893,20 +916,17 @@ fn run() -> io::Result<()> {
             continue;
         }
 
-        let anchor_tool = if request.method == "tools/call" {
-            request.params.get("name").and_then(Value::as_str)
+        let task_anchor = if let Some(dispatch) = dispatch.as_ref() {
+            bridge
+                .task_anchors
+                .snapshot(&dispatch.action, &dispatch.arguments)
         } else if request.method.starts_with("tasks/") {
-            Some(request.method.as_str())
+            bridge
+                .task_anchors
+                .snapshot(&request.method, &request.params)
         } else {
             None
         };
-        let anchor_arguments = if request.method == "tools/call" {
-            request.params.get("arguments").unwrap_or(&Value::Null)
-        } else {
-            &request.params
-        };
-        let task_anchor =
-            anchor_tool.and_then(|name| bridge.task_anchors.snapshot(name, anchor_arguments));
         let worker_output = Arc::clone(&stdout);
         let worker_bridge = Arc::clone(&bridge);
         workers.push(std::thread::spawn(move || {
@@ -954,6 +974,49 @@ mod tests {
         let (name, arguments) = routed_params(&params).unwrap();
         assert_eq!(name, "list_powershell_sessions");
         assert_eq!(arguments, serde_json::json!({}));
+    }
+
+    #[test]
+    fn dispatch_envelope_normalizes_task_protocol_forwarding() {
+        let params = serde_json::json!({
+            "name": "zuma_execute",
+            "arguments": {
+                "operation": "dotnet_build",
+                "workingDirectory": "C:\\repo"
+            },
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+            }
+        });
+        let envelope = DispatchEnvelope::from_params(&params).unwrap();
+        assert_eq!(envelope.action, "run_dotnet_build");
+        assert_eq!(envelope.arguments["workingDirectory"], "C:\\repo");
+        assert_eq!(envelope.forwarded_params["name"], "run_dotnet_build");
+        assert!(envelope.forwarded_params["arguments"].get("operation").is_none());
+        assert_eq!(
+            envelope.forwarded_params["_meta"]["io.modelcontextprotocol/protocolVersion"],
+            "2026-07-28"
+        );
+    }
+
+    #[test]
+    fn router_state_calls_share_serialized_dispatch() {
+        for (name, operation, expected) in [
+            ("zuma_task", "set", "set_task_anchor"),
+            ("zuma_gate", "set_budget", "set_output_budget"),
+            ("zuma_shell", "execute", "execute_powershell"),
+        ] {
+            let envelope = DispatchEnvelope::from_params(&serde_json::json!({
+                "name": name,
+                "arguments": { "operation": operation }
+            }))
+            .unwrap();
+            assert_eq!(envelope.action, expected);
+            assert_eq!(
+                envelope.is_serialized_state_call(),
+                matches!(expected, "set_task_anchor" | "set_output_budget")
+            );
+        }
     }
 
     #[test]
