@@ -100,7 +100,7 @@ async function verifyPwshIsOptional() {
   const optionalRequest = (method, params, timeoutMs = 20000) => {
     const id = optionalNextId++;
     const response = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`No optional-runtime response for ${method}: ${optionalStderr}`)), timeoutMs);
+      const timer = setTimeout(() => reject(new Error(`No optional-runtime response for ${method} ${params?.name ?? ''} ${params?.arguments?.operation ?? ''}: ${optionalStderr}`)), timeoutMs);
       optionalPending.set(id, { resolve, reject, timer });
     });
     optionalChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
@@ -316,18 +316,22 @@ try {
   await writeFile(path.join(impactFixture, 'Service.cs'), 'public class Service\n{\n    public int OldName(int value) => value;\n}\n');
   await writeFile(path.join(impactFixture, 'Controller.cs'), 'public class Controller\n{\n    public int Handle(Service service) => service.OldName(1);\n}\n');
   await writeFile(path.join(impactFixture, 'tests', 'ServiceTests.cs'), 'public class ServiceTests\n{\n    public int Existing() => new Service().OldName(1);\n}\n');
+  await writeFile(path.join(impactFixture, 'Unrelated.ts'), 'export function UnchangedRelated(value: number) { return value; }\n');
   execFileSync('git', ['add', '.'], { cwd: impactFixture });
   execFileSync('git', ['-c', 'user.name=Zuma Smoke', '-c', 'user.email=zuma-smoke@example.invalid', 'commit', '-q', '-m', 'fixture'], { cwd: impactFixture });
   await writeFile(path.join(impactFixture, 'Service.cs'), 'public class Service\n{\n    public long NewName(int value) => value;\n}\n');
+  await writeFile(path.join(impactFixture, 'Unrelated.ts'), 'export function ChangedRelated(value: number) { return value + 1; }\n');
   const impact = await callTool('zuma_context', {
     operation: 'analyze_impact',
     workingDirectory: impactFixture,
     baseRef: 'HEAD',
+    targetPath: 'Service.cs',
     maxDepth: 3,
     maxChars: 6000
   });
   assert.equal(impact.status, 'success', JSON.stringify(impact));
   assert.equal(impact.resolution, 'tree-sitter-simple-name');
+  assert.ok(impact.changedSeeds.every(seed => seed.symbol === 'OldName' || seed.symbol === 'NewName' || seed.symbol === 'Service'), JSON.stringify(impact));
   assert.ok(impact.impactedCallers.some(node => node.callerSymbol === 'Controller.Handle'), JSON.stringify(impact));
   assert.ok(impact.affectedTests.some(node => node.testFile === 'tests/ServiceTests.cs'), JSON.stringify(impact));
   await remove(impactFixture, { recursive: true });

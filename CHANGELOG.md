@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+- Start Zuma without PowerShell 7. Non-shell tools stay available, while `zuma_shell` resolves `pwsh` on first use and returns structured `PWSH_NOT_FOUND` guidance when unavailable.
+- Move C# and TypeScript/TSX outline, symbol, and semantic Git diff handling to native Rust Tree-sitter parsing with existing C# fallback paths for other encodings and languages.
+- Add `zuma_context` `analyze_impact` to return bounded changed symbols, syntactic callers, affected tests, risk, scope breaches, and recommended next actions.
+- Bundle at most two related type or caller definitions into predictive diagnostics without exceeding the existing diagnostic response budget.
+- Normalize router and direct tool calls, including asynchronous MCP Tasks, through one dispatch envelope and remove the obsolete public 33-tool schema block.
+
+## 1.2.2
+
+- Refresh the Marketplace icon and extension metadata used by the released package.
+
 ## 1.2.1
 
 - Scope handoff candidates to the active single-root or multi-root VS Code workspace instead of returning unrelated recent chats.

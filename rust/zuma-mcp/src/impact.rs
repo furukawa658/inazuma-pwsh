@@ -47,7 +47,13 @@ pub fn analyze(arguments: &Value, task_anchor: Option<&Value>) -> Value {
         .get("maxChars")
         .and_then(Value::as_u64)
         .unwrap_or(8_000) as usize;
-    let diff = ast::semantic_git_diff(arguments);
+    let mut diff_arguments = arguments.clone();
+    if diff_arguments.get("path").is_none()
+        && let Some(target_path) = arguments.get("targetPath")
+    {
+        diff_arguments["path"] = target_path.clone();
+    }
+    let diff = ast::semantic_git_diff(&diff_arguments);
     if diff.get("status").and_then(Value::as_str) != Some("success") {
         return diff;
     }

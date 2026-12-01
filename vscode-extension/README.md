@@ -18,7 +18,7 @@ The extension registers the platform binary, MCP provider, and PowerShell worker
 3. Register the platform executable with `claude mcp add zuma -- /absolute/path/to/InazumaPwsh` (use `InazumaPwsh.exe` on Windows).
 4. Add the Zuma routing section to `CLAUDE.md` with **Zuma MCP: Setup Agent Instructions**, or add an equivalent rule that prefers `zuma_execute` and `zuma_read` and inspects `diagnosticContext` before another source read.
 
-PowerShell 7 remains required by the bundled compatibility server.
+PowerShell 7 is optional for the Zuma server. It is loaded only when `zuma_shell` is used; other tools remain available and report a structured install hint when no `pwsh` is configured.
 
 ## Measured examples
 
@@ -139,6 +139,7 @@ Prefer `sourcePath` over `content` so large evidence does not enter the chat req
 | Tool | Purpose |
 | --- | --- |
 | `semantic_git_diff` | Compare a worktree with a Git revision and return declaration-level additions, removals, and modifications instead of a raw text diff. |
+| `analyze_impact` | Return bounded changed symbols, syntactic callers, affected tests, risk, scope breaches, and recommended next actions for a change. |
 | `remember_context` | Persist a fact, decision, unknown, next action, or invalidation marker under a stable key. |
 | `query_context` | Search active structured records for one workspace without replaying prior source text. |
 | `compile_context` | Compile the current Goal, Facts, Decisions, Unknowns, NextAction, Invalidated records, and evidence references under a character budget. |
@@ -156,7 +157,7 @@ Handoff access is disabled by default. Enable `inazumaPwsh.handoff.enabled` in a
 
 ### Native Rust + C# Architecture
 
-Every packaged platform starts the Rust MCP front end for UTF-8 Markdown and code outlines, explicit line ranges, Git-aware search, and log summaries. It forwards PowerShell sessions, AST parsing, symbol reads, non-UTF-8 fallback, and build/test diagnostics to the self-contained C# compatibility core when required.
+Every packaged platform starts the Rust MCP front end for UTF-8 Markdown and code outlines, explicit line ranges, Git-aware search, log summaries, C#/TypeScript Tree-sitter symbol parsing, semantic diffs, and impact analysis. It forwards PowerShell sessions, unsupported languages, non-UTF-8 fallback, and build/test diagnostics to the self-contained C# compatibility core when required.
 
 ### Asynchronous tool calls
 
@@ -226,8 +227,8 @@ Release notes for all versions are in [CHANGELOG.md](https://github.com/furukawa
 ## Requirements and installation
 
 - VS Code 1.101 or later. Windows x64 is the verified platform; Linux (x64, arm64) and macOS (x64, arm64) are supported but experimental (see "Notes").
-- External PowerShell 7 (`pwsh.exe` on Windows, `pwsh` on Linux/macOS) installed on the system (only PowerShell 7.7.0 has been verified in practice). The server searches `PATH` first, then the standard install locations (Windows: `%ProgramFiles%\PowerShell\7`, `%LOCALAPPDATA%\Microsoft\WindowsApps`, `%USERPROFILE%\.dotnet\tools`; Linux/macOS: `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/snap/bin`, `~/.dotnet/tools`), or you can specify an explicit executable path via the `inazumaPwsh.pwshPath` setting or `INAZUMA_PWSH_PATH` environment variable. An invalid explicit path fails immediately without fallback.
-- The extension bundles a Rust MCP server, a self-contained C# compatibility core, and the worker script (`powershell-worker.ps1`) for every platform. The worker script runs under the external PowerShell 7 process to manage session runspaces.
+- PowerShell 7 (`pwsh.exe` on Windows, `pwsh` on Linux/macOS) is optional. It is resolved only on the first `zuma_shell` call. The server searches `PATH` and standard install locations, or uses the `inazumaPwsh.pwshPath` setting / `INAZUMA_PWSH_PATH`. When unavailable, non-shell tools continue to work and `zuma_shell` returns `PWSH_NOT_FOUND` with installation guidance.
+- The extension bundles a Rust MCP server, a self-contained C# compatibility core, and the worker script (`powershell-worker.ps1`) for every platform. The worker starts only when a persistent PowerShell session is created.
 - A trusted workspace. The extension runs in the local extension host, including when a remote workspace is open; it does not switch to the remote shell or filesystem.
 - Install the VSIX for your platform (win32-x64, linux-x64, linux-arm64, darwin-x64 or darwin-arm64) using **Extensions: Install from VSIX** or from the Visual Studio Code Marketplace. The extension registers its MCP server automatically; no `mcp.json` entry is required. Follow VS Code's prompts to trust the workspace, start the server, and approve tool calls.
 - Build diagnostics require the .NET SDK; Playwright diagnostics require Node.js and a locally installed Playwright package. `run_bun_test` requires Bun on `PATH`, `run_pytest` requires a Python interpreter with pytest installed, and `run_vitest` requires Node.js and a locally installed Vitest package.
