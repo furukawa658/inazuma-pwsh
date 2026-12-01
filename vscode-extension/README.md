@@ -1,59 +1,71 @@
-# Zuma MCP - AI Coding Context Optimizer
+<p align="center"><img src="media/icon.png" alt="Zuma MCP icon" width="128"></p>
 
-Zuma cuts raw file dumps and terminal logs before they consume the agent's context. When a build or test fails, Zuma can also attach the likely implementation symbol and only the matching Git diff hunk to the first response, so the agent can diagnose and fix without another full-file read.
+# Zuma MCP - Cut AI Coding Context Bloat by up to 99%
 
-## Start in VS Code
+**Stop your agent from burning context on full-file reads and giant build logs.**
 
-1. Install Zuma MCP from the VS Code Marketplace.
-2. Trust the workspace, start the MCP server, and approve its tools.
-3. Run **Zuma MCP: Setup Agent Instructions** to configure Copilot or Claude Code to prefer Zuma without replacing existing rules.
-4. Build or test normally. Failed structured diagnostics can now include `diagnosticContext`, `code`, and `gitDiff`.
+Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
 
-The extension registers the platform binary, MCP provider, and PowerShell worker automatically. The setup command appends an idempotent marked section and preserves existing content.
+**Native Rust + C# core** | **Up to 99% smaller measured payloads** | **Loop circuit breaker** | **100% local**
 
-## Start in Claude Code
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh) | [GitHub repository](https://github.com/furukawa658/inazuma-pwsh)
 
-1. Download the platform VSIX from the latest GitHub Release and extract it.
+![Zuma reduces a 137,000-character log to 1% and returns the likely symbol with the matching Git diff](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/release/0.2.0/vscode-extension/media/context-to-fix.gif)
+
+## Measured context savings
+
+| Scenario | Raw source | Zuma response | Returned |
+| --- | ---: | --- | ---: |
+| 137,000-character execution log | 137,000 chars | `summarize_log` | **1%** (about 1,370) |
+| Appended one-line log delta | 137,000+ chars | `query_capsule` | **0.125%** |
+| 68,000-character Markdown design | 68,000 chars | `peek_file` | **7%** (about 4,760) |
+| 300 KB chat session handoff | 300 KB | `zuma_handoff` | **under 2%** (capped at 6,000) |
+
+These measurements compare serialized MCP response characters with source characters. They are reproducible per-file and per-session response budgets, not whole-chat token or billing claims.
+
+## Quick start
+
+### VS Code
+
+```text
+ext install ShunsukeF.inazuma-pwsh
+```
+
+1. Trust the workspace, start the MCP server, and approve its tools.
+2. Run **Zuma MCP: Setup Agent Instructions**.
+3. Build or test normally. A failed structured result can include `diagnosticContext`, `code`, and `gitDiff`.
+
+The extension registers its platform binary, MCP provider, and PowerShell worker automatically.
+
+### Claude Code
+
+1. Download the matching platform VSIX from [GitHub Releases](https://github.com/furukawa658/inazuma-pwsh/releases) and extract it.
 2. Keep the files together under `server/<runtime>/`.
-3. Register the platform executable with `claude mcp add zuma -- /absolute/path/to/InazumaPwsh` (use `InazumaPwsh.exe` on Windows).
-4. Add the Zuma routing section to `CLAUDE.md` with **Zuma MCP: Setup Agent Instructions**, or add an equivalent rule that prefers `zuma_execute` and `zuma_read` and inspects `diagnosticContext` before another source read.
+3. Register the executable with `claude mcp add zuma -- /absolute/path/to/InazumaPwsh` (`InazumaPwsh.exe` on Windows).
+4. Add the routing rules from **Zuma MCP: Setup Agent Instructions** to `CLAUDE.md`.
 
-PowerShell 7 is optional for the Zuma server. It is loaded only when `zuma_shell` is used; other tools remain available and report a structured install hint when no `pwsh` is configured.
+PowerShell 7 is optional. Only `zuma_shell` requires it; file reading, diagnostics, and other tools remain available without `pwsh`.
 
-## Measured examples
+## Why developers use Zuma
 
-**Your coding agent reads 7% of a design document and 1% of a build log—not 100%.**
+- **Fix from the first failure.** Attach the likely production symbol and matching Git diff hunk instead of asking the agent to read the whole failure path.
+- **Read exactly what matters.** Inspect outlines, symbols, line ranges, grouped log errors, and bounded evidence capsules.
+- **Do not replay unchanged reads.** Repeated file and log reads return a compact duplicate marker while the source is unchanged.
+- **Stop credit-burning loops.** A circuit breaker trips when the same command, failure, and Git diff repeat.
+- **Run only the checks in scope.** Select affected tests and return only new compiler, lint, build, and test regressions.
+- **Keep shell state.** Reuse PowerShell variables, modules, imports, and the working directory in a dedicated chat session.
+- **Hand off a bounded next step.** Move goal, Git state, verification, and next action into a fresh chat without replaying the previous transcript.
 
-![Before/After: full read vs Zuma MCP. 68,000 chars -> 7%, 137,000 chars -> 1%](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/release/0.2.0/vscode-extension/media/before-after.gif)
-
-| Input | Full read | With Zuma MCP | Characters returned |
-| --- | --- | --- | --- |
-| 68,000-character Markdown design document | 68,000 | `peek_file` | **7%** (about 4,760) |
-| same document | 68,000 | `peek_file` + one `read_section` | **20%** (about 13,600) |
-| 137,000-character execution log | 137,000 | `summarize_log` | **1%** (about 1,370) |
-| 300 KB chat session JSONL | 300 KB | `zuma_handoff` | **under 2%** (bounded at 6,000 characters) |
-
-These figures are per-file and per-session response-size measurements. Whole-chat token and billing savings have not been measured.
-
-Zuma MCP (formerly InazumaPwsh) gives your VS Code coding agent a native Rust file/search engine, structured build and test diagnostics, persistent local PowerShell 7 sessions, and a compact chat handoff. Instead of loading entire files and terminal dumps into chat, inspect an outline, read an exact symbol or section, summarize a log, run only affected tests, or hand the next chat only the goal, changed files, latest verification, and next action.
-
-## Why Developers Use Zuma MCP
-
-- **Fix from the first failure:** Structured failures can include the likely implementation symbol, bounded source, and only its matching Git diff hunk. Test frames are skipped when a production frame is available.
-- **Cut context bloat:** Inspect file outlines, read exact symbols or sections, summarize logs, and keep large evidence in local capsules before loading raw text into chat.
-- **Never replay the same read:** Exact repeated file, symbol, section, and log reads return a compact duplicate marker while the file is unchanged.
-- **Start on native Rust:** Every packaged platform starts a lightweight Rust MCP front end for UTF-8 file outlines, Git-aware search, and log summaries.
-- **Find only new regressions:** Run tests affected by Git changes, filter compiler and lint diagnostics to new findings, and keep only newly failing test transitions.
-- **Stop repeated failures:** Trip a circuit breaker when the same command, Git diff, and failure recur, and block unscoped full suites during incremental work.
-- **Keep shell state alive:** Reuse variables, modules, import state, and the current directory across PowerShell calls in a dedicated chat session.
-- **Non-blocking long work:** Task-aware MCP clients can poll and cancel PowerShell, build, test, lint, and type-check operations while existing clients keep synchronous calls.
-- **Automatic VS Code integration:** The extension registers its MCP server and bundles the Rust front end, C# compatibility core, and PowerShell worker. No manual `mcp.json` setup is required.
+![Measured before-and-after context reduction](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/release/0.2.0/vscode-extension/media/before-after.gif)
 
 ## Measured context reduction
 
 On a 137,000-character log, Zuma returned a `store_capsule` response of 0.318% of the source size and a Delta Context response of 0.125% after the log grew by one line. The 1.0 Context API exposes seven purpose-based routers and preserves direct compatibility calls for existing clients. The packaged smoke test checks capsule budgets, context storage, compilation, parallel execution, cancellation, build, handoff, and parent lifetime.
 
 These figures measure serialized MCP response characters against source characters. They are reproducible response-budget checks, not whole-chat token or billing measurements. The packaged real-smoke test, which CI runs on Windows, Linux, and macOS, fails if the initial response reaches 5% of the source or the delta response reaches 1%.
+
+<details>
+<summary>Explore all 7 purpose-built routers and compatibility tools</summary>
 
 ## Available Tools (7 Routers)
 
@@ -162,6 +174,8 @@ Every packaged platform starts the Rust MCP front end for UTF-8 Markdown and cod
 ### Asynchronous tool calls
 
 Clients using MCP protocol revision `2026-07-28` and the `io.modelcontextprotocol/tasks` extension can request PowerShell, build, test, lint, and type-check tools as MCP Tasks. Clients without Tasks opt-in retain synchronous responses. File-reading, log, and trace tools remain synchronous.
+
+</details>
 
 ## Try it in a chat
 
