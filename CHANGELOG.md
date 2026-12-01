@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Refresh the Marketplace README with a concise value-led layout, measured context savings, quick starts, and an animated context-to-fix demo.
+- Move the detailed seven-router reference behind a disclosure block while preserving direct tool compatibility information.
+
 ## 1.3.0
 
 - Start Zuma without PowerShell 7. Non-shell tools stay available, while `zuma_shell` resolves `pwsh` on first use and returns structured `PWSH_NOT_FOUND` guidance when unavailable.
