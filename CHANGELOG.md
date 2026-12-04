@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- Put the 137,000-character to 1% comparison first and clarify that PowerShell is not required for non-shell tools.
+- Update the Marketplace title and summary to expose the context-saving value immediately.
+- Package the README comparison media and replace stale image URLs with stable `main` links.
+
 ## 1.3.0
 
 - Start Zuma without PowerShell 7. Non-shell tools stay available, while `zuma_shell` resolves `pwsh` on first use and returns structured `PWSH_NOT_FOUND` guidance when unavailable.
