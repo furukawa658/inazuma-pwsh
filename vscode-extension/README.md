@@ -8,7 +8,7 @@
 
 Stop your agent from burning context on full-file reads and giant build logs. Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
 
-**Native Rust + C# core** | **Up to 99% smaller measured payloads** | **Loop circuit breaker** | **100% local**
+**Native Rust + C# core** | **Up to 99% smaller measured payloads** | **Loop circuit breaker** | **No Zuma-operated external service**
 
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh) | [GitHub repository](https://github.com/furukawa658/inazuma-pwsh)
 
@@ -194,6 +194,18 @@ After installing the extension and approving its MCP tools, ask your agent to us
 - "List safe chat-handoff candidates, let me choose one, then prepare the next chat context."
 
 The agent must choose and reuse a unique `sessionId` to keep chat state separate. Trace inspection complements browser-based visual checks; it does not verify how a page looks.
+
+## What's new in 1.3.2
+
+- **PowerShell-free core workflow.** Log compression, focused reads, semantic analysis, and loop protection remain available even when PowerShell 7 is not installed.
+- **Marketplace-first measured value.** The listing leads with reproducible payload reductions and their source-to-response measurement boundaries.
+- **Packaged release media.** Comparison GIFs ship with the extension instead of depending on stale external paths.
+
+## What's new in 1.3.0
+
+- **Lazy native runtimes.** UTF-8 code and Markdown reading plus semantic Git operations run in native Rust, while the C# compatibility core starts only when required.
+- **Predictive impact context.** Failed checks can return bounded changed symbols, likely callers, affected tests, scope risk, and matching source context.
+- **Normalized protocol surface.** Routers and direct compatibility calls share one dispatch path, including opt-in MCP Tasks.
 
 ## What's new in 1.2.1
 

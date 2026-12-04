@@ -329,7 +329,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zuma-mcp"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "blake3",
  "encoding_rs",
