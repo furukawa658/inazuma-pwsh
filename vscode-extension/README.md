@@ -1,4 +1,4 @@
-[![VS Marketplace](https://img.shields.io/visual-studio-marketplace/v/ShunsukeF.inazuma-pwsh)](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh)
+[![VS Marketplace](https://vsmarketplacebadges.dev/version/ShunsukeF.inazuma-pwsh.svg)](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh)
 [![Install in VS Code](https://img.shields.io/badge/install-VS%20Code-007ACC?logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh)
 [![License: MIT](https://img.shields.io/github/license/furukawa658/inazuma-pwsh)](https://github.com/furukawa658/inazuma-pwsh/blob/main/LICENSE)
 

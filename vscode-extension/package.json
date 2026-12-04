@@ -2,7 +2,7 @@
   "name": "inazuma-pwsh",
   "displayName": "Zuma MCP - Smaller MCP Response Payloads",
   "description": "No PowerShell required. Return serialized MCP response payloads up to 99% smaller than source data with focused reads, matching Git diffs, and loop protection.",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "publisher": "ShunsukeF",
   "icon": "media/icon.png",
   "license": "MIT",

@@ -105,8 +105,9 @@ async function main() {
     assert.ok(fs.statSync(definition.command).size > 0);
     assert.ok(fs.statSync(path.join(__dirname, manifest.icon)).size > 0);
     assert.equal(manifest.capabilities.untrustedWorkspaces.supported, false);
-    assert.equal(manifest.version, '1.3.3');
-    assert.equal(manifest.displayName, 'Zuma MCP - Reduce AI Coding Context by 99%');
+    assert.equal(manifest.version, '1.3.5');
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'rust', 'zuma-mcp', 'Cargo.toml'), 'utf8').includes('version = "1.3.5"'));
+    assert.equal(manifest.displayName, 'Zuma MCP - Smaller MCP Response Payloads');
     assert.equal(manifest.publisher, 'ShunsukeF');
     assert.equal(manifest.repository?.url, 'https://github.com/furukawa658/inazuma-pwsh.git');
     assert.equal(manifest.bugs?.url, 'https://github.com/furukawa658/inazuma-pwsh/issues');
@@ -118,7 +119,7 @@ async function main() {
     assert.ok(manifest.scripts.package.includes('build-target.mjs win32-x64'));
     assert.ok(!manifest.scripts.package.includes('TEST-ONLY'));
     const readme = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8');
-    const firstImage = readme.indexOf('![Zuma reduces a 137,000-character log to 1%');
+    const firstImage = readme.indexOf('![Zuma reduces a 137,000-character log to a 1%');
     assert.ok(readme.includes('No PowerShell required for log compression'));
     assert.ok(firstImage >= 0 && firstImage < readme.indexOf('## Measured context savings'));
     assert.ok(readme.includes('raw.githubusercontent.com/furukawa658/inazuma-pwsh/main/'));
