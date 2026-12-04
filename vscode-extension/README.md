@@ -1,14 +1,20 @@
-# Zuma MCP - Reduce AI Coding Context by 99%
+[![VS Marketplace](https://img.shields.io/visual-studio-marketplace/v/ShunsukeF.inazuma-pwsh)](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh)
+[![Install in VS Code](https://img.shields.io/badge/install-VS%20Code-007ACC?logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh)
+[![License: MIT](https://img.shields.io/github/license/furukawa658/inazuma-pwsh)](https://github.com/furukawa658/inazuma-pwsh/blob/main/LICENSE)
+
+![Zuma reduces a 137,000-character log to a 1% serialized response and returns the likely symbol with the matching Git diff](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/main/vscode-extension/media/context-to-fix.gif)
+
+Zuma summarizes a build log and returns the likely source symbol with the matching Git diff.
+
+# Zuma MCP - 99% Smaller Serialized Responses vs Source Data
 
 **No PowerShell required for log compression, smart file reads, or loop protection.**
 
-**Turn 137,000-character logs into the 1% that identifies the fix.**
+**Turn a 137,000-character source log into a serialized MCP response about 1% as large.**
 
-![Zuma reduces a 137,000-character log to 1% and returns the likely symbol with the matching Git diff](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/main/vscode-extension/media/context-to-fix.gif)
+Stop your agent from repeatedly reading full files and giant build logs. Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
 
-Stop your agent from burning context on full-file reads and giant build logs. Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
-
-**Native Rust + C# core** | **Up to 99% smaller measured payloads** | **Loop circuit breaker** | **No Zuma-operated external service**
+**Native Rust + C# core** | **Up to 99% smaller serialized MCP response payloads versus source data** | **Loop circuit breaker** | **No Zuma-operated external service**
 
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh) | [GitHub repository](https://github.com/furukawa658/inazuma-pwsh)
 
@@ -51,7 +57,7 @@ PowerShell 7 is optional. Only `zuma_shell` requires it; file reading, diagnosti
 - **Fix from the first failure.** Attach the likely production symbol and matching Git diff hunk instead of asking the agent to read the whole failure path.
 - **Read exactly what matters.** Inspect outlines, symbols, line ranges, grouped log errors, and bounded evidence capsules.
 - **Do not replay unchanged reads.** Repeated file and log reads return a compact duplicate marker while the source is unchanged.
-- **Stop credit-burning loops.** A circuit breaker trips when the same command, failure, and Git diff repeat.
+- **Stop repeated-failure loops.** A circuit breaker trips when the same command, failure, and Git diff repeat.
 - **Run only the checks in scope.** Select affected tests and return only new compiler, lint, build, and test regressions.
 - **Keep shell state.** Reuse PowerShell variables, modules, imports, and the working directory in a dedicated chat session.
 - **Hand off a bounded next step.** Move goal, Git state, verification, and next action into a fresh chat without replaying the previous transcript.
@@ -116,7 +122,9 @@ The circuit breaker is shared by typed diagnostic tools and test commands run th
 | --- | --- |
 | `run_dotnet_build` | Run a build and return the exit code and SARIF compiler diagnostics. Warnings are omitted by default. |
 | `run_dotnet_test` | Run `dotnet test` and return test counts and failures with file, line, message, and stack from its TRX reports. |
-| `run_affected_tests` | Select tests from Git changes, untracked files, naming conventions, and relative imports, then run each detected runner once. || `verify_all` | Build an ordered verification plan from Git changes, stop at the first failed step, and run affected tests last. || `run_playwright` | Run locally installed Playwright and return test counts, failures, and attachment paths from its JSON report. |
+| `run_affected_tests` | Select tests from Git changes, untracked files, naming conventions, and relative imports, then run each detected runner once. |
+| `verify_all` | Build an ordered verification plan from Git changes, stop at the first failed step, and run affected tests last. |
+| `run_playwright` | Run locally installed Playwright and return test counts, failures, and attachment paths from its JSON report. |
 | `inspect_playwright_trace` | Inspect a trace ZIP for failed actions, HTTP and console errors, and a DOM excerpt. |
 | `run_bun_test` | Run `bun test` and return test counts and failures with file, line, message, and stack from its JUnit XML report. |
 | `run_pytest` | Run pytest and return test counts and failures with file, line, and message from its JUnit XML report. |
