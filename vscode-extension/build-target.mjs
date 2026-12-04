@@ -47,5 +47,5 @@ const coreExecutable = path.join(runtimeDir, `InazumaPwsh.core${executableExtens
 renameSync(publishedExecutable, coreExecutable);
 copyFileSync(path.join(root, 'rust', 'zuma-mcp', 'target', 'release', `zuma-mcp${executableExtension}`),
     publishedExecutable);
-run('npx', ['vsce', 'package', '--target', target, '--no-dependencies', '--out',
+run('npx', ['@vscode/vsce', 'package', '--target', target, '--no-dependencies', '--out',
     path.join(root, 'artifacts', `zuma-mcp-${version}-${target}.vsix`)], extensionDir);
