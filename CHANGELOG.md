@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1
+## 1.3.2
 
 - Put the 137,000-character to 1% comparison first and clarify that PowerShell is not required for non-shell tools.
 - Update the Marketplace title and summary to expose the context-saving value immediately.
