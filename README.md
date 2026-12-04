@@ -1,16 +1,16 @@
-<p align="center"><img src="vscode-extension/media/icon.png" alt="Zuma MCP icon" width="128"></p>
+# Zuma MCP - Reduce AI Coding Context by 99%
 
-# Zuma MCP - Cut AI Coding Context Bloat by up to 99%
+**No PowerShell required for log compression, smart file reads, or loop protection.**
 
-**Stop your agent from burning context on full-file reads and giant build logs.**
+**Turn 137,000-character logs into the 1% that identifies the fix.**
 
-Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
+![Zuma reduces a 137,000-character log to 1% and returns the likely symbol with the matching Git diff](https://raw.githubusercontent.com/furukawa658/inazuma-pwsh/main/vscode-extension/media/context-to-fix.gif)
+
+Stop your agent from burning context on full-file reads and giant build logs. Zuma MCP gives Copilot and Claude Code focused reads, structured failure diagnostics, and loop protection. When a build or test fails, Zuma can return the likely implementation symbol, a bounded source excerpt, and only the matching Git diff hunk in the first response.
 
 **Native Rust + C# core** | **Up to 99% smaller measured payloads** | **Loop circuit breaker** | **100% local**
 
 [Install from VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ShunsukeF.inazuma-pwsh) | [GitHub Releases](https://github.com/furukawa658/inazuma-pwsh/releases)
-
-![Zuma reduces a 137,000-character log to 1% and returns the likely symbol with the matching Git diff](vscode-extension/media/context-to-fix.gif)
 
 ## Measured context savings
 
@@ -244,7 +244,7 @@ The agent must choose and reuse a unique `sessionId` to keep chat state separate
 - **Marketplace clarity.** The listing now leads with log compression, focused file reads, task anchors, and handoff rather than implementation details.
 - **Shorter onboarding.** The README starts with installation, measured examples, and the tools needed for the primary workflow.
 
-Release notes for all versions are in [CHANGELOG.md](https://github.com/furukawa658/inazuma-pwsh/blob/release/0.2.0/CHANGELOG.md).
+Release notes for all versions are in [CHANGELOG.md](https://github.com/furukawa658/inazuma-pwsh/blob/main/CHANGELOG.md).
 
 ## Requirements and installation
 
@@ -261,7 +261,7 @@ The Zuma MCP project code is licensed under the MIT License, copyright 2026 Shun
 
 - Zuma MCP was formerly InazumaPwsh; the extension ID (`ShunsukeF.inazuma-pwsh`), setting keys (`inazumaPwsh.*`), environment variables, executable names, and the log folder keep their inazuma names for compatibility.
 - Linux and macOS are experimental. On Linux/macOS there is no Job Object, so workers may be orphaned if the server process crashes.
-- Details on sessions, output limits, cancellation, execution gates, and building from source are in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/release/0.2.0/docs/reference.md).
+- Details on sessions, output limits, cancellation, execution gates, and building from source are in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/main/docs/reference.md).
 
 ### Sessions and output
 
@@ -270,7 +270,7 @@ The Zuma MCP project code is licensed under the MIT License, copyright 2026 Shun
 - There are at most six sessions, including `default`. Idle sessions expire after 10 minutes.
 - `maxOutputChars` limits `output` to 1,000 through 50,000 characters, with a default of 6,000. When output is truncated, the full log is saved locally.
 
-Timeouts, `compactResponse`, Python standard input, MCP Tasks, execution gates, and the limits of each diagnostic tool are described in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/release/0.2.0/docs/reference.md).
+Timeouts, `compactResponse`, Python standard input, MCP Tasks, execution gates, and the limits of each diagnostic tool are described in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/main/docs/reference.md).
 
 ### Safety and logs
 
@@ -278,8 +278,8 @@ Scripts run with the current user's permissions. Zuma MCP is not a security sand
 
 Full logs are saved as UTF-8 under `%TEMP%/inazuma-pwsh-logs/`. `fullLogPath` identifies an execution log; `fullReportPath`, when present, identifies detailed structured diagnostics. Logs older than 3 days, or beyond 200 MB in total, are deleted at server startup, and they may contain sensitive output. Review and remove them when no longer needed.
 
-Cancellation and timeout behavior is described in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/release/0.2.0/docs/reference.md).
+Cancellation and timeout behavior is described in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/main/docs/reference.md).
 
 ### Build and verification
 
-Build commands, reproducibility notes, and the limits of the test suite are in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/release/0.2.0/docs/reference.md).
+Build commands, reproducibility notes, and the limits of the test suite are in [docs/reference.md](https://github.com/furukawa658/inazuma-pwsh/blob/main/docs/reference.md).

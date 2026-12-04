@@ -105,16 +105,24 @@ async function main() {
     assert.ok(fs.statSync(definition.command).size > 0);
     assert.ok(fs.statSync(path.join(__dirname, manifest.icon)).size > 0);
     assert.equal(manifest.capabilities.untrustedWorkspaces.supported, false);
-    assert.equal(manifest.version, '1.3.0');
-    assert.equal(manifest.displayName, 'Zuma MCP - AI Coding Context Optimizer');
+    assert.equal(manifest.version, '1.3.1');
+    assert.equal(manifest.displayName, 'Zuma MCP - Reduce AI Coding Context by 99%');
     assert.equal(manifest.publisher, 'ShunsukeF');
     assert.equal(manifest.repository?.url, 'https://github.com/furukawa658/inazuma-pwsh.git');
     assert.equal(manifest.bugs?.url, 'https://github.com/furukawa658/inazuma-pwsh/issues');
     assert.equal(manifest.homepage, 'https://github.com/furukawa658/inazuma-pwsh#readme');
     assert.ok(manifest.files.includes('THIRD-PARTY-NOTICES.txt'));
+    assert.ok(manifest.files.includes('media/context-to-fix.gif'));
+    assert.ok(manifest.files.includes('media/before-after.gif'));
     assert.ok(fs.statSync(path.join(__dirname, 'THIRD-PARTY-NOTICES.txt')).size > 0);
-    assert.ok(manifest.scripts.package.includes('zuma-mcp-1.3.0-win32-x64.vsix'));
+    assert.ok(manifest.scripts.package.includes('zuma-mcp-1.3.1-win32-x64.vsix'));
     assert.ok(!manifest.scripts.package.includes('TEST-ONLY'));
+    const readme = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8');
+    const firstImage = readme.indexOf('![Zuma reduces a 137,000-character log to 1%');
+    assert.ok(readme.includes('No PowerShell required for log compression'));
+    assert.ok(firstImage >= 0 && firstImage < readme.indexOf('## Measured context savings'));
+    assert.ok(readme.includes('raw.githubusercontent.com/furukawa658/inazuma-pwsh/main/'));
+    assert.ok(!readme.includes('release/0.2.0'));
 
     // Platform mapping
     const { resolveExecutable } = sandbox.module.exports;
