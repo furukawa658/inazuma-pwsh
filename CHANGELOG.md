@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- Align both public READMEs with the 1.3.2 release features and replace the unqualified local-processing claim with the precise no-Zuma-external-service statement.
+
 ## 1.3.2
 
 - Put the 137,000-character to 1% comparison first and clarify that PowerShell is not required for non-shell tools.
